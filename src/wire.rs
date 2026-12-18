@@ -149,8 +149,10 @@ pub fn episode(v: &Value) -> Option<Song> {
     }
     let duration = num_of(v, "duration").map(|d| d.round() as u32).unwrap_or(0);
     let artists = if artist.is_empty() { Vec::new() } else { vec![ArtistRef { id: None, name: artist.clone() }] };
-    // Composite like songs: see `song()`.
-    let id = naming::record_id(&id, &artist, &title);
+    // Composite over the episode namespace: songs and episodes collide
+    // numerically (`mp3?id` and `podcast?id` answer different records), so
+    // episode ids carry the pod prefix. See `song()`.
+    let id = naming::pod_record_id(&id, &artist, &title);
     Some(Song {
         id,
         title,
@@ -274,7 +276,8 @@ mod tests {
     fn parses_a_podcast_episode_with_dj_artist() {
         let s = episode(&fixture("podcast_episode")).expect("episode");
         assert_eq!(naming::rj_id(&s.id), "5576");
-        assert!(s.id.starts_with("5576-"));
+        // Episode ids carry the pod prefix over the numeric id.
+        assert!(s.id.starts_with("pod-5576-"));
         // podcast_artist is the DJ, kept as the artist.
         assert!(!s.artist.is_empty());
         assert!(s.title.contains("Dance Station"));

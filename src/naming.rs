@@ -96,12 +96,24 @@ pub fn transliterate(s: &str) -> String {
         .collect()
 }
 
+/// Podcast episode ids live in their own RJ namespace: `mp3?id=<n>` and
+/// `podcast?id=<n>` answer different records for the same number, so episode
+/// record ids carry this prefix and stay apart from colliding song ids.
+pub const POD_PREFIX: &str = "pod-";
+
+/// Whether a record id is a podcast episode.
+pub fn is_pod(composite: &str) -> bool {
+    composite.starts_with(POD_PREFIX)
+}
+
 /// The numeric RJ id inside a composite record id: the part before the
-/// first '-'. Without one, the whole string is the id.
+/// first '-', past an optional episode prefix. Without one, the whole
+/// string is the id.
 pub fn rj_id(composite: &str) -> &str {
-    match composite.find('-') {
-        Some(i) => &composite[..i],
-        None => composite,
+    let bare = composite.strip_prefix(POD_PREFIX).unwrap_or(composite);
+    match bare.find('-') {
+        Some(i) => &bare[..i],
+        None => bare,
     }
 }
 
@@ -138,6 +150,12 @@ pub fn record_id(numeric: &str, artist: &str, title: &str) -> String {
     } else {
         format!("{numeric}-{s}")
     }
+}
+
+/// The record id of a podcast episode: the episode prefix over `record_id`,
+/// so the id is readable and its namespace stays distinct from songs.
+pub fn pod_record_id(numeric: &str, artist: &str, title: &str) -> String {
+    format!("{POD_PREFIX}{}", record_id(numeric, artist, title))
 }
 
 /// The id segment of an RJ site url, as radiojavanapi's `url_to_id` does:
@@ -252,6 +270,17 @@ mod tests {
         assert_eq!(rj_id("160883-Sami-Beigi-To-Baladi-Mano"), "160883");
         assert_eq!(rj_id("160883"), "160883");
         assert_eq!(rj_id("5576-DJ-Taba-Abo-Atash-127"), "5576");
+        // Episode ids carry the pod prefix over their numeric id.
+        assert_eq!(rj_id("pod-3197-Hezaro-Yek-Shab-183"), "3197");
+        assert!(is_pod("pod-3197-Hezaro-Yek-Shab-183"));
+        assert!(!is_pod("160883-Sami-Beigi-To-Baladi-Mano"));
+    }
+
+    #[test]
+    fn pod_record_id_carries_the_prefix() {
+        let id = pod_record_id("3197", "DJ Delbar", "Hezaro Yek Shab 183");
+        assert_eq!(id, "pod-3197-DJ-Delbar-Hezaro-Yek-Shab-183");
+        assert_eq!(rj_id(&id), "3197");
     }
 
     #[test]

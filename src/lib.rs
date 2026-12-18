@@ -105,6 +105,13 @@ fn collect_shows(
     }
 }
 
+/// The dedupe key of an album record: name and artist lowercased. Track ids
+/// are unique per song, so keying by id never collapses songs of one album;
+/// keying by name and artist keeps one record per album.
+fn album_key(a: &nori_plugin_sdk::types::Album) -> String {
+    format!("{}{}", a.name.to_lowercase(), a.artist.to_lowercase())
+}
+
 /// Songs from `extra`, appended after `songs` with duplicates dropped by id.
 /// The artist endpoint's mixes extend a search the query's artist answers.
 fn merge_songs(songs: &mut Vec<nori_plugin_sdk::types::Song>, seen: &mut HashSet<String>, extra: Option<&Value>) {
@@ -327,7 +334,7 @@ impl Provider for NoriRj {
                 let albums: Vec<nori_plugin_sdk::types::Album> = album_items
                     .iter()
                     .filter_map(wire::album)
-                    .filter(|a| !a.name.is_empty() && seen.insert(format!("{}{}", a.name.to_lowercase(), a.artist.to_lowercase())))
+                    .filter(|a| !a.name.is_empty() && seen.insert(album_key(a)))
                     .take(60)
                     .collect();
                 if !albums.is_empty() {
@@ -444,7 +451,7 @@ impl Provider for NoriRj {
                     .map(|arr| {
                         arr.iter()
                             .filter_map(wire::album)
-                            .filter(|a| !a.name.is_empty() && seen.insert(format!("{}{}", a.name.to_lowercase(), a.artist.to_lowercase())))
+                            .filter(|a| !a.name.is_empty() && seen.insert(album_key(a)))
                             .collect()
                     })
                     .unwrap_or_default();
@@ -510,7 +517,7 @@ impl Provider for NoriRj {
                         items
                             .iter()
                             .filter_map(wire::album)
-                            .filter(|a| !a.name.is_empty() && seen.insert(format!("{}{}", a.name.to_lowercase(), a.artist.to_lowercase()))),
+                            .filter(|a| !a.name.is_empty() && seen.insert(album_key(a))),
                     );
                     if items.len() < 20 || albums.len() >= offset as usize + count as usize {
                         break;
@@ -804,6 +811,36 @@ mod tests {
         merge_songs(&mut songs, &mut seen, Some(&extra));
         assert_eq!(songs.len(), 2);
         assert_eq!(songs[1].id, "101-A-Mix");
+    }
+
+    #[test]
+    fn albums_dedupe_by_name_and_artist() {
+        // Two songs of one album carry different track ids: id-dedupe would
+        // keep both records, name-and-artist keeps one.
+        let album = |id: &str| nori_plugin_sdk::types::Album {
+            id: id.to_string(),
+            name: "The Album".into(),
+            artist: "Some Artist".into(),
+            artist_id: None,
+            cover: None,
+            song_count: 0,
+            duration: 0,
+            year: 0,
+            released: None,
+            kind: None,
+            genre: None,
+            starred: false,
+            external: false,
+        };
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut kept: Vec<nori_plugin_sdk::types::Album> = Vec::new();
+        for a in [album("45044"), album("45045")] {
+            if !a.name.is_empty() && seen.insert(album_key(&a)) {
+                kept.push(a);
+            }
+        }
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].id, "45044");
     }
 }
 

@@ -13,6 +13,7 @@ mod wire;
 use std::collections::{HashMap, HashSet};
 
 use api::RjClient;
+use nori_plugin_sdk::log;
 use nori_plugin_sdk::provider;
 use nori_plugin_sdk::types::{
     AlbumPage, ArtistPage, Error, ErrorKind, Found, PlaylistPage, Shelf,
@@ -140,6 +141,7 @@ impl Provider for NoriRj {
     }
 
     fn check(&mut self, profile: provider::Profile) -> Result<provider::Profile, Error> {
+        log::write(log::Level::Info, &format!("check: user={} password_len={}", profile.user.trim(), profile.password.len()));
         let mut c = RjClient::new();
         c.app_config()?;
         c.login(profile.user.trim(), &profile.password)?;

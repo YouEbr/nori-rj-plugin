@@ -3,6 +3,7 @@
 //! the user's `rj_download.py`; the Python is not vendored.
 
 use nori_plugin_sdk::http::{fetch, Header, Method, Request};
+use nori_plugin_sdk::log;
 use nori_plugin_sdk::types::{Error, ErrorKind};
 use serde_json::{json, Value};
 
@@ -106,14 +107,24 @@ impl RjClient {
             url.push('?');
             url.push_str(&q.join("&"));
         }
+        let mut headers = self.base_headers();
+        // RJ parses JSON bodies only when told so: without Content-Type the
+        // login endpoint answers success:false even with valid credentials.
+        if body.is_some() {
+            headers.push(Header { name: "Content-Type".into(), value: "application/json".into() });
+        }
         let req = Request {
             method,
             url,
-            headers: self.base_headers(),
+            headers,
             body: body.map(|b| serde_json::to_vec(&b).unwrap_or_default()),
             timeout_ms: Some(30_000),
         };
         let resp = fetch(&req)?;
+        log::write(log::Level::Info, &format!("RJ {method:?} {endpoint} -> HTTP {}", resp.status));
+        if resp.body.len() < 300 {
+            log::write(log::Level::Info, &format!("RJ {endpoint} body: {}", String::from_utf8_lossy(&resp.body)));
+        }
         self.take_cookies(&resp.headers);
         if resp.status == 401 || resp.status == 403 {
             return Err(Error { kind: ErrorKind::Unauthorized, detail: format!("HTTP {}", resp.status) });

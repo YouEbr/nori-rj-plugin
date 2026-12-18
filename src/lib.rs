@@ -320,13 +320,14 @@ impl Provider for NoriRj {
                         shelves.push(Shelf { title: title.to_string(), songs, albums: Vec::new(), artists: Vec::new(), playlists: Vec::new() });
                     }
                 }
-                // Albums shelf: one record per album id.
+                // Albums shelf: one record per album name+artist (track ids
+                // differ per song, so id dedupe would never collapse them).
                 let album_items = browse_pages(&mut c, "mp3s", "albums", 3);
                 let mut seen: HashSet<String> = HashSet::new();
                 let albums: Vec<nori_plugin_sdk::types::Album> = album_items
                     .iter()
                     .filter_map(wire::album)
-                    .filter(|a| !a.name.is_empty() && seen.insert(a.id.clone()))
+                    .filter(|a| !a.name.is_empty() && seen.insert(format!("{}{}", a.name.to_lowercase(), a.artist.to_lowercase())))
                     .take(60)
                     .collect();
                 if !albums.is_empty() {
@@ -443,7 +444,7 @@ impl Provider for NoriRj {
                     .map(|arr| {
                         arr.iter()
                             .filter_map(wire::album)
-                            .filter(|a| !a.name.is_empty() && seen.insert(a.id.clone()))
+                            .filter(|a| !a.name.is_empty() && seen.insert(format!("{}{}", a.name.to_lowercase(), a.artist.to_lowercase())))
                             .collect()
                     })
                     .unwrap_or_default();
@@ -509,7 +510,7 @@ impl Provider for NoriRj {
                         items
                             .iter()
                             .filter_map(wire::album)
-                            .filter(|a| !a.name.is_empty() && seen.insert(a.id.clone())),
+                            .filter(|a| !a.name.is_empty() && seen.insert(format!("{}{}", a.name.to_lowercase(), a.artist.to_lowercase()))),
                     );
                     if items.len() < 20 || albums.len() >= offset as usize + count as usize {
                         break;

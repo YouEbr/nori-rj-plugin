@@ -5,7 +5,7 @@
 //! is optional at the source; nothing here trusts one shape.
 
 use nori_plugin_sdk::types::{Artist, ArtistRef, Explicit, Playlist, Song};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::naming;
 
@@ -178,8 +178,11 @@ pub fn episode(v: &Value) -> Option<Song> {
 /// An album detail answers its own id at the top level; use it when the
 /// nested album carries none.
 pub fn album(v: &Value) -> Option<nori_plugin_sdk::types::Album> {
-    let (id, name, artist) = album_parts(v)?;
-    let id = id.or_else(|| id_of(v, "id"))?;
+    let (dict_id, name, artist) = album_parts(v)?;
+    // RJ resolves an album by the id of one of its tracks at mp3?id: prefer
+    // the entry's own id. The nested album dict's id is another namespace
+    // (song 45044's dict id 1304 answers the album "Tohi", not its own).
+    let id = id_of(v, "id").or(dict_id)?;
     let name = name.unwrap_or_default();
     let artist = naming::pretty_artist(&artist.unwrap_or_default());
     Some(nori_plugin_sdk::types::Album {
@@ -283,6 +286,22 @@ mod tests {
         let a = album(&v).expect("album");
         assert_eq!(a.id, "1947");
         assert!(!a.name.is_empty());
+    }
+
+    #[test]
+    fn album_from_a_song_entry_prefers_its_own_id() {
+        // RJ resolves an album by one of its tracks' ids; the nested album
+        // dict's id is another namespace (1304 answers the album "Tohi").
+        let v = json!({
+            "id": 45044,
+            "song": "Some Track",
+            "artist": "Farshad Jamali",
+            "album": { "id": 1304, "album": "Majnoune Aan Leili Kojast", "artist": "Farshad Jamali" }
+        });
+        let a = album(&v).expect("album");
+        assert_eq!(a.id, "45044");
+        assert_eq!(a.name, "Majnoune Aan Leili Kojast");
+        assert_eq!(a.artist, "Farshad Jamali");
     }
 
     #[test]

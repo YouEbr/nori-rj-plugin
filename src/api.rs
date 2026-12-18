@@ -176,6 +176,25 @@ impl RjClient {
         self.call(Method::Post, "logout", &[], None, true).map(|_| ())
     }
 
+    /// A plain GET of an absolute url (site pages, not API endpoints), as
+    /// text. A show page carries no bulk episode list, so its HTML is the
+    /// only source for the show's episode permlinks.
+    pub fn get_url(&mut self, url: &str) -> Result<String, Error> {
+        let req = Request {
+            method: Method::Get,
+            url: url.to_string(),
+            headers: self.base_headers(),
+            body: None,
+            timeout_ms: Some(30_000),
+        };
+        let resp = fetch(&req)?;
+        log::write(log::Level::Info, &format!("RJ get {url} -> HTTP {}", resp.status));
+        if resp.status != 200 {
+            return Err(Error { kind: ErrorKind::Network, detail: format!("HTTP {}", resp.status) });
+        }
+        Ok(String::from_utf8_lossy(&resp.body).to_string())
+    }
+
     /// A song by id (the `mp3` endpoint also answers album ids).
     pub fn song(&mut self, id: &str) -> Result<Value, Error> {
         self.call(Method::Get, "mp3", &[("id".into(), id.into())], None, false)

@@ -1,0 +1,300 @@
+//! Raw Radio Javan JSON shapes, extracted tolerantly into nori records.
+//!
+//! RJ varies record shapes by endpoint: `album` can be a dict or a string,
+//! ids can be numbers, titles can be composite ('Artist - "Song"'). Everything
+//! is optional at the source; nothing here trusts one shape.
+
+use nori_plugin_sdk::types::{Artist, ArtistRef, Explicit, Playlist, Song};
+use serde_json::Value;
+
+use crate::naming;
+
+/// A trimmed string field, skipping empties and non-strings.
+fn str_of(v: &Value, key: &str) -> Option<String> {
+    v.get(key)
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+}
+
+/// A number field (RJ sends some numbers as strings, e.g. counts).
+fn num_of(v: &Value, key: &str) -> Option<f64> {
+    match v.get(key)? {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().replace(',', "").parse().ok(),
+        _ => None,
+    }
+}
+
+/// An id field as a string, from a number or a string.
+fn id_of(v: &Value, key: &str) -> Option<String> {
+    match v.get(key)? {
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        _ => None,
+    }
+}
+
+/// The album of a song record: (album id, album name, album artist). RJ puts
+/// the album under `album` (a dict or a string), or flat as `album_id`,
+/// `album_album` and `album_artist`.
+pub fn album_parts(v: &Value) -> Option<(Option<String>, Option<String>, Option<String>)> {
+    if let Some(album) = v.get("album") {
+        if album.is_object() {
+            let id = id_of(album, "id");
+            let name = str_of(album, "album");
+            let artist = str_of(album, "artist");
+            if id.is_some() || name.is_some() || artist.is_some() {
+                return Some((id, name, artist));
+            }
+        } else if let Some(name) = album.as_str() {
+            let name = name.trim();
+            if !name.is_empty() {
+                return Some((id_of(v, "album_id"), Some(name.to_string()), str_of(v, "album_artist")));
+            }
+        }
+    }
+    let id = id_of(v, "album_id");
+    let name = str_of(v, "album_album");
+    let artist = str_of(v, "album_artist");
+    if id.is_some() || name.is_some() || artist.is_some() {
+        return Some((id, name, artist));
+    }
+    None
+}
+
+/// The year of an ISO date string ("2026-12-03T...").
+fn year_of(v: &Value, key: &str) -> u32 {
+    str_of(v, key)
+        .and_then(|s| s.get(..4).and_then(|y| y.parse::<u32>().ok()))
+        .unwrap_or(0)
+}
+
+fn explicit_of(v: &Value) -> Explicit {
+    match v.get("explicit").and_then(|e| e.as_bool()) {
+        Some(true) => Explicit::Explicit,
+        Some(false) => Explicit::Clean,
+        None => Explicit::Unknown,
+    }
+}
+
+fn starred_of(v: &Value) -> bool {
+    // A present, non-null `vote` marks a liked song.
+    matches!(v.get("vote"), Some(x) if !x.is_null())
+}
+
+/// A song record (mp3 endpoint, browse lists, playlist items, liked songs).
+pub fn song(v: &Value) -> Option<Song> {
+    let id = id_of(v, "id")?;
+    let (_, album_name, album_artist) = album_parts(v).unwrap_or((None, None, None));
+    let artist_raw = str_of(v, "artist")
+        .or(album_artist.clone())
+        .unwrap_or_default();
+    let artist = naming::pretty_artist(&artist_raw);
+    let title_raw = str_of(v, "song")
+        .or_else(|| str_of(v, "name"))
+        .or_else(|| str_of(v, "title"))
+        .unwrap_or_default();
+    let title = naming::clean_title(&title_raw, &artist);
+    if title.is_empty() {
+        return None;
+    }
+    let album = album_name
+        .or_else(|| str_of(v, "album"))
+        .unwrap_or_default();
+    let album_id = album_parts(v).and_then(|(id, _, _)| id);
+    let duration = num_of(v, "duration").map(|d| d.round() as u32).unwrap_or(0);
+    let bpm = num_of(v, "bpm").filter(|b| *b > 0.0 && *b < 1000.0).map(|b| b as u32).unwrap_or(0);
+    let artists = if artist.is_empty() { Vec::new() } else { vec![ArtistRef { id: None, name: artist.clone() }] };
+    Some(Song {
+        id,
+        title,
+        artist,
+        artist_id: None,
+        artists,
+        album,
+        album_id,
+        cover: str_of(v, "photo"),
+        duration,
+        track: num_of(v, "track").map(|t| t as u32).unwrap_or(0),
+        disc: 0,
+        year: year_of(v, "created_at"),
+        genre: None,
+        starred: starred_of(v),
+        external: false,
+        explicit: explicit_of(v),
+        replay_gain: None,
+        bpm,
+        rating: 0,
+    })
+}
+
+/// A podcast episode record: `podcast_artist` is the DJ, not the show.
+pub fn episode(v: &Value) -> Option<Song> {
+    let id = id_of(v, "id")?;
+    let dj = str_of(v, "podcast_artist")
+        .or_else(|| str_of(v, "artist"))
+        .unwrap_or_default();
+    let artist = naming::pretty_artist(&dj);
+    let title = naming::clean_title(
+        &str_of(v, "title").unwrap_or_default(),
+        &artist,
+    );
+    if title.is_empty() {
+        return None;
+    }
+    let duration = num_of(v, "duration").map(|d| d.round() as u32).unwrap_or(0);
+    let artists = if artist.is_empty() { Vec::new() } else { vec![ArtistRef { id: None, name: artist.clone() }] };
+    Some(Song {
+        id,
+        title,
+        artist,
+        artist_id: None,
+        artists,
+        album: str_of(v, "show_title").unwrap_or_default(),
+        album_id: None,
+        cover: str_of(v, "photo"),
+        duration,
+        track: 0,
+        disc: 0,
+        year: year_of(v, "created_at"),
+        genre: None,
+        starred: starred_of(v),
+        external: false,
+        explicit: explicit_of(v),
+        replay_gain: None,
+        bpm: 0,
+        rating: 0,
+    })
+}
+
+/// An album record built from any song-shaped record carrying album fields.
+/// An album detail answers its own id at the top level; use it when the
+/// nested album carries none.
+pub fn album(v: &Value) -> Option<nori_plugin_sdk::types::Album> {
+    let (id, name, artist) = album_parts(v)?;
+    let id = id.or_else(|| id_of(v, "id"))?;
+    let name = name.unwrap_or_default();
+    let artist = naming::pretty_artist(&artist.unwrap_or_default());
+    Some(nori_plugin_sdk::types::Album {
+        id,
+        name,
+        artist,
+        artist_id: None,
+        cover: str_of(v, "photo"),
+        song_count: num_of(v, "album_tracks_count").map(|c| c as u32).unwrap_or(0),
+        duration: 0,
+        year: num_of(v, "release_year").map(|y| y as u32).unwrap_or(0),
+        released: None,
+        kind: None,
+        genre: None,
+        starred: false,
+        external: false,
+    })
+}
+
+/// A playlist record (playlist detail, dash, search results).
+pub fn playlist(v: &Value) -> Option<Playlist> {
+    // Search results nest the record under `playlist`.
+    let v = v.get("playlist").filter(|p| p.is_object()).unwrap_or(v);
+    let id = id_of(v, "id")?;
+    let name = str_of(v, "title").or_else(|| str_of(v, "name"))?;
+    let owner = v
+        .get("owner")
+        .and_then(|o| o.get("display_name"))
+        .and_then(|d| d.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .or_else(|| str_of(v, "created_by"));
+    let count = num_of(v, "items_count").or_else(|| num_of(v, "count"));
+    Some(Playlist {
+        id,
+        name,
+        comment: str_of(v, "caption"),
+        owner,
+        song_count: count.map(|c| c as u32),
+        duration: 0,
+        cover: str_of(v, "photo"),
+        starred: None,
+    })
+}
+
+/// An artist record.
+pub fn artist(name: &str, photo: Option<&str>, album_count: Option<u32>) -> Artist {
+    let name = naming::pretty_artist(name);
+    Artist {
+        id: name.clone(),
+        name: name.clone(),
+        cover: photo.map(|p| p.to_string()),
+        image_url: photo.map(|p| p.to_string()),
+        album_count,
+        starred: false,
+        external: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(name: &str) -> Value {
+        let path = format!("{}/tests/fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let mut raw = std::fs::read(path).expect(name);
+        // Recorded fixtures may carry a UTF-8 BOM.
+        if raw.starts_with(&[0xEF, 0xBB, 0xBF]) {
+            raw = raw[3..].to_vec();
+        }
+        serde_json::from_slice(&raw).unwrap()
+    }
+
+    #[test]
+    fn parses_a_song_record() {
+        let s = song(&fixture("song")).expect("song");
+        assert_eq!(s.id, "160883");
+        assert_eq!(s.title, "To Baladi Mano");
+        assert_eq!(s.artist, "Sami Beigi");
+        assert_eq!(s.duration, 206);
+        assert!(s.cover.is_some());
+        assert!(!s.starred);
+    }
+
+    #[test]
+    fn parses_a_podcast_episode_with_dj_artist() {
+        let s = episode(&fixture("podcast_episode")).expect("episode");
+        assert_eq!(s.id, "5576");
+        // podcast_artist is the DJ, kept as the artist.
+        assert!(!s.artist.is_empty());
+        assert!(s.title.contains("Dance Station"));
+    }
+
+    #[test]
+    fn parses_an_album_detail() {
+        let v = fixture("album_detail");
+        let a = album(&v).expect("album");
+        assert_eq!(a.id, "1947");
+        assert!(!a.name.is_empty());
+    }
+
+    #[test]
+    fn parses_a_playlist_detail() {
+        let v = fixture("playlist_detail");
+        let p = playlist(&v).expect("playlist");
+        assert_eq!(p.id, "fa1b2a5c347f");
+        assert_eq!(p.name, "Best of Sasy");
+        assert_eq!(p.song_count, Some(32));
+        let items = v.get("items").and_then(|i| i.as_array()).unwrap();
+        let s = song(&items[0]).expect("playlist item song");
+        assert_eq!(s.id, "160886");
+    }
+
+    #[test]
+    fn parses_liked_songs_with_votes() {
+        let liked = fixture("liked");
+        let arr = liked.as_array().unwrap();
+        let first = song(&arr[0]).expect("liked song");
+        // A liked song carries a `vote`.
+        assert!(first.starred);
+    }
+}

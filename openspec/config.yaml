@@ -1,0 +1,7 @@
+schema: spec-driven
+
+context: |
+  This repo is nori-rj-plugin: a Radio Javan music source plugin for Nori, built
+  plugin-only (no nori fork, no nori source edits). Read openspec/project.md for the
+  product intent, hard constraints and the Radio Javan API reference material.
+  Write all artifacts in English.

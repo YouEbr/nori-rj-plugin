@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-nori-plugin-sdk = { path = "../freemium-rj/crates/plugin-sdk" }
+nori-plugin-sdk = { git = "https://github.com/norifm/nori", tag = "v1.3.6" }
 serde_json = "1"
 
 [profile.release]

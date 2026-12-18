@@ -107,6 +107,9 @@ pub fn song(v: &Value) -> Option<Song> {
     let duration = num_of(v, "duration").map(|d| d.round() as u32).unwrap_or(0);
     let bpm = num_of(v, "bpm").filter(|b| *b > 0.0 && *b < 1000.0).map(|b| b as u32).unwrap_or(0);
     let artists = if artist.is_empty() { Vec::new() } else { vec![ArtistRef { id: None, name: artist.clone() }] };
+    // A composite id keeps saved download names readable; `rj_id` recovers
+    // the numeric id for every RJ endpoint call.
+    let id = naming::record_id(&id, &artist, &title);
     Some(Song {
         id,
         title,
@@ -146,6 +149,8 @@ pub fn episode(v: &Value) -> Option<Song> {
     }
     let duration = num_of(v, "duration").map(|d| d.round() as u32).unwrap_or(0);
     let artists = if artist.is_empty() { Vec::new() } else { vec![ArtistRef { id: None, name: artist.clone() }] };
+    // Composite like songs: see `song()`.
+    let id = naming::record_id(&id, &artist, &title);
     Some(Song {
         id,
         title,
@@ -252,7 +257,9 @@ mod tests {
     #[test]
     fn parses_a_song_record() {
         let s = song(&fixture("song")).expect("song");
-        assert_eq!(s.id, "160883");
+        // Composite id: numeric RJ id plus a readable slug.
+        assert_eq!(s.id, "160883-Sami-Beigi-To-Baladi-Mano");
+        assert_eq!(naming::rj_id(&s.id), "160883");
         assert_eq!(s.title, "To Baladi Mano");
         assert_eq!(s.artist, "Sami Beigi");
         assert_eq!(s.duration, 206);
@@ -263,7 +270,8 @@ mod tests {
     #[test]
     fn parses_a_podcast_episode_with_dj_artist() {
         let s = episode(&fixture("podcast_episode")).expect("episode");
-        assert_eq!(s.id, "5576");
+        assert_eq!(naming::rj_id(&s.id), "5576");
+        assert!(s.id.starts_with("5576-"));
         // podcast_artist is the DJ, kept as the artist.
         assert!(!s.artist.is_empty());
         assert!(s.title.contains("Dance Station"));
@@ -286,7 +294,7 @@ mod tests {
         assert_eq!(p.song_count, Some(32));
         let items = v.get("items").and_then(|i| i.as_array()).unwrap();
         let s = song(&items[0]).expect("playlist item song");
-        assert_eq!(s.id, "160886");
+        assert_eq!(naming::rj_id(&s.id), "160886");
     }
 
     #[test]

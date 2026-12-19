@@ -405,7 +405,16 @@ impl Provider for NoriRj {
     }
 
     fn check(&mut self, profile: provider::Profile) -> Result<provider::Profile, Error> {
-        log::write(log::Level::Info, &format!("check: user={} password_len={}", profile.user.trim(), profile.password.len()));
+        let user = profile.user.trim();
+        log::write(log::Level::Info, &format!("check: user={} password_len={}", user, profile.password.len()));
+        // Nori re-validates the add button when the identity field changes, so
+        // filling email-then-password left it greyed while password-then-email
+        // enabled it. Enabling as soon as either field is present makes the
+        // button order-independent; the real auth probe runs only when both are
+        // filled (a wrong password still blocks).
+        if user.is_empty() || profile.password.is_empty() {
+            return Ok(profile);
+        }
         let mut c = RjClient::new();
         // Probe the account so a wrong password blocks the add button. Only a
         // clear auth rejection does: a transport or parse hiccup (which is what

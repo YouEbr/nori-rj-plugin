@@ -103,18 +103,25 @@ pub fn song(v: &Value) -> Option<Song> {
     let album = album_name
         .or_else(|| str_of(v, "album"))
         .unwrap_or_default();
-    let album_id = album_parts(v).and_then(|(id, _, _)| id);
+    // RJ resolves an album by any of its tracks' ids; the nested album dict's
+    // id is a foreign namespace that answers a different album. Point at this
+    // song's own numeric id so "go to album" opens the album it belongs to.
+    let album_id = album_parts(v).map(|_| id.clone());
     let duration = num_of(v, "duration").map(|d| d.round() as u32).unwrap_or(0);
     let bpm = num_of(v, "bpm").filter(|b| *b > 0.0 && *b < 1000.0).map(|b| b as u32).unwrap_or(0);
-    let artists = if artist.is_empty() { Vec::new() } else { vec![ArtistRef { id: None, name: artist.clone() }] };
+    let artists = if artist.is_empty() {
+        Vec::new()
+    } else {
+        vec![ArtistRef { id: Some(artist.clone()), name: artist.clone() }]
+    };
     // A composite id keeps saved download names readable; `rj_id` recovers
     // the numeric id for every RJ endpoint call.
     let id = naming::record_id(&id, &artist, &title);
     Some(Song {
         id,
         title,
-        artist,
-        artist_id: None,
+        artist: artist.clone(),
+        artist_id: if artist.is_empty() { None } else { Some(artist.clone()) },
         artists,
         album,
         album_id,
@@ -148,7 +155,11 @@ pub fn episode(v: &Value) -> Option<Song> {
         return None;
     }
     let duration = num_of(v, "duration").map(|d| d.round() as u32).unwrap_or(0);
-    let artists = if artist.is_empty() { Vec::new() } else { vec![ArtistRef { id: None, name: artist.clone() }] };
+    let artists = if artist.is_empty() {
+        Vec::new()
+    } else {
+        vec![ArtistRef { id: Some(artist.clone()), name: artist.clone() }]
+    };
     // Composite over the episode namespace: songs and episodes collide
     // numerically (`mp3?id` and `podcast?id` answer different records), so
     // episode ids carry the pod prefix. See `song()`.
@@ -156,8 +167,8 @@ pub fn episode(v: &Value) -> Option<Song> {
     Some(Song {
         id,
         title,
-        artist,
-        artist_id: None,
+        artist: artist.clone(),
+        artist_id: if artist.is_empty() { None } else { Some(artist.clone()) },
         artists,
         album: str_of(v, "show_title").unwrap_or_default(),
         album_id: None,
@@ -281,6 +292,52 @@ mod tests {
         // podcast_artist is the DJ, kept as the artist.
         assert!(!s.artist.is_empty());
         assert!(s.title.contains("Dance Station"));
+    }
+
+    #[test]
+    fn album_reference_uses_the_own_track_id() {
+        // RJ resolves an album by any of its tracks' ids; the nested album
+        // dict's id is a foreign namespace (1304 answers "Tohi", not this
+        // song's album).
+        let v = json!({
+            "id": 45044,
+            "song": "Some Track",
+            "artist": "Farshad Jamali",
+            "album": { "id": 1304, "album": "Majnoune Aan Leili Kojast", "artist": "Farshad Jamali" }
+        });
+        let s = song(&v).expect("song");
+        assert_eq!(s.album_id.as_deref(), Some("45044"));
+        assert_eq!(s.album, "Majnoune Aan Leili Kojast");
+    }
+
+    #[test]
+    fn artist_reference_carries_a_resolvable_id() {
+        let v = json!({ "id": 60144, "song": "Abo Atash", "artist": "Hassan Noorafshan" });
+        let s = song(&v).expect("song");
+        assert_eq!(s.artist_id.as_deref(), Some("Hassan Noorafshan"));
+        assert_eq!(s.artists[0].id.as_deref(), Some("Hassan Noorafshan"));
+    }
+
+    #[test]
+    fn a_standalone_mix_is_its_own_show() {
+        // Mixes carry an empty show_permlink; the entry's own permlink names
+        // the show, so it resolves and plays instead of answering nothing.
+        let v = json!({
+            "id": 5226,
+            "title": "New Year Mix 2026",
+            "podcast_artist": "Deejay Al",
+            "permlink": "New-Year-Mix-2026-Deejay-Al",
+            "show_permlink": "",
+            "link": "https://host2.rjmedia-content.app/media/podcast/mp3-192/5226-x.mp3"
+        });
+        let e = episode(&v).expect("episode");
+        assert!(naming::is_pod(&e.id));
+        assert_eq!(e.artist.as_str(), "Deejay Al");
+        let (url, _) = naming::media_link(&v).expect("media link");
+        assert_eq!(
+            url,
+            "https://host2.rjmedia-content.app/media/podcast/mp3-192/5226-x.mp3"
+        );
     }
 
     #[test]

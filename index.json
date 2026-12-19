@@ -23,9 +23,9 @@
           "api": 10,
           "released": "2026-12-19",
           "url": "https://github.com/YouEbr/nori-rj-plugin/releases/download/v0.1.0-rc.1/nori-rj-plugin-0.1.0-rc.1.noriplugin",
-          "sha256": "d71cb92e97883dd93ee827231f7f0230cdfdca77dd72fc7635a27fbc48c53862",
+          "sha256": "efd565b381957f48372be2f0c8755080401929117bd61bf3ba0cbeb8f4a2af09",
           "key": "eb998b8e1f07fac57c0083b52365ae1e7331aa356752db5806ca0dc85fde69ce",
-          "signature": "5f242a67dfba1cb4240e112abd029fe3e973933e728ff4a58685fe6e0b8ed0ba40d6bcfdc3919690432bff96c4411b5788e0735a7566f2365da984ace991250e"
+          "signature": "21706af962761f0ce1d8292c07dc9b18fab3366416c45be7b8ace2234cb931b445741607df8072a1945730291c3cec3aa5e2f1f45c272f9e7ea4755e08774908"
         }
       ]
     }

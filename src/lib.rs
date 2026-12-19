@@ -544,15 +544,16 @@ impl Provider for NoriRj {
                     // episode, so playing a show plays the newest episode.
                     let started = std::time::Instant::now();
                     let mut c = self.anon();
-                    let mut permlinks = self.shows.get(permlink).cloned().unwrap_or_default();
+                    let mut resolved: Vec<Value> = self.shows.get(permlink).cloned().unwrap_or_default();
                     let mut show_entry: Option<Value> = None;
-                    if permlinks.is_empty() {
+                    if resolved.is_empty() {
                         let query = permlink.replace('-', " ");
                         if let Ok(v) = c.search(&query) {
                             show_entry = v
                                 .get("shows")
                                 .and_then(|a| a.as_array())
                                 .and_then(|a| a.first().cloned());
+                            let mut permlinks: Vec<String> = Vec::new();
                             if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
                                 for entry in arr {
                                     // A standalone mix carries an empty
@@ -568,39 +569,41 @@ impl Provider for NoriRj {
                                             .and_then(|s| s.as_str())
                                             .is_some_and(|s| s == permlink);
                                     if let Some(per) = entry.get("permlink").and_then(|s| s.as_str()) {
-                                        if same_show && !permlinks.contains(&per.to_string()) && permlinks.len() < 30 {
+                                        if same_show && !permlinks.iter().any(|p| p == per) && permlinks.len() < 30 {
                                             permlinks.push(per.to_string());
                                         }
                                     }
                                 }
                             }
+                            if permlinks.is_empty() {
+                                // The show page sits behind a Cloudflare
+                                // challenge plain HTTP clients never pass:
+                                // fallback only.
+                                let html = c
+                                    .get_url(&format!("https://play.radiojavan.com/podcast/show/{permlink}"))
+                                    .unwrap_or_default();
+                                permlinks.extend(episode_permlinks(&html, permlink));
+                            }
+                            for per in &permlinks {
+                                if let Ok(v) = c.podcast(per) {
+                                    let single = match v {
+                                        Value::Array(mut a) => a.drain(..).next().unwrap_or(Value::Null),
+                                        other => other,
+                                    };
+                                    resolved.push(single);
+                                }
+                            }
+                            resolved.sort_by(|a, b| created_at(b).cmp(created_at(a)));
+                            resolved.truncate(30);
+                            if !resolved.is_empty() {
+                                self.shows.insert(permlink.to_string(), resolved.clone());
+                            }
                         }
-                    }
-                    if permlinks.is_empty() {
-                        let html = c
-                            .get_url(&format!("https://play.radiojavan.com/podcast/show/{permlink}"))
-                            .unwrap_or_default();
-                        permlinks = episode_permlinks(&html, permlink);
                     }
                     log::write(
                         log::Level::Info,
-                        &format!("show {permlink}: {} episode(s) in {}ms", permlinks.len(), started.elapsed().as_millis()),
+                        &format!("show {permlink}: {} episode(s) in {}ms", resolved.len(), started.elapsed().as_millis()),
                     );
-                    let mut resolved: Vec<Value> = Vec::new();
-                    for per in &permlinks {
-                        if let Ok(v) = c.podcast(per) {
-                            let single = match v {
-                                Value::Array(mut a) => a.drain(..).next().unwrap_or(Value::Null),
-                                other => other,
-                            };
-                            resolved.push(single);
-                        }
-                    }
-                    resolved.sort_by(|a, b| created_at(b).cmp(created_at(a)));
-                    resolved.truncate(30);
-                    if !resolved.is_empty() {
-                        self.shows.insert(permlink.to_string(), resolved.clone());
-                    }
                     let songs: Vec<nori_plugin_sdk::types::Song> =
                         resolved.iter().filter_map(wire::episode).collect();
                     // The search's own show entry carries the real title,

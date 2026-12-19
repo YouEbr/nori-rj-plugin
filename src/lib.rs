@@ -88,6 +88,22 @@ fn show_playlist(entry: &Value) -> Option<nori_plugin_sdk::types::Playlist> {
     })
 }
 
+/// Append `add` to `base` keeping uniqueness by song id and the cap, newest
+/// first; returns how many were added.
+fn append_unique(base: &mut Vec<nori_plugin_sdk::types::Song>, add: Vec<nori_plugin_sdk::types::Song>, cap: usize) -> usize {
+    let mut added = 0;
+    for s in add {
+        if base.len() >= cap {
+            break;
+        }
+        if !base.iter().any(|b| b.id == s.id) {
+            base.push(s);
+            added += 1;
+        }
+    }
+    added
+}
+
 /// Artwork and owner from the newest resolved episode, for show records that
 /// carry none of their own (the synthetic fallback path).
 fn episode_artwork(resolved: &[Value]) -> (Option<String>, Option<String>) {
@@ -685,6 +701,45 @@ impl Provider for NoriRj {
                             playlist.owner = owner;
                         }
                     }
+                    // Open with the window immediately, then append older
+                    // episodes found by probing downward from the lowest
+                    // known id, within a bounded budget; nori shows each
+                    // partial answer as it arrives, so the page never waits
+                    // on the whole history.
+                    use nori_plugin_sdk::parts;
+                    parts::show_playlist(&PlaylistPage { playlist: playlist.clone(), songs: songs.clone() });
+                    if let Some(lowest) = songs
+                        .iter()
+                        .filter_map(|s| naming::rj_id(&s.id).parse::<u64>().ok())
+                        .min()
+                    {
+                        for step in 1..=40u64 {
+                            if songs.len() >= 60 {
+                                break;
+                            }
+                            let candidate = lowest.saturating_sub(step);
+                            if candidate == 0 {
+                                break;
+                            }
+                            let Ok(v) = c.podcast(&candidate.to_string()) else { continue };
+                            let single = match v {
+                                Value::Array(mut a) => a.drain(..).next().unwrap_or(Value::Null),
+                                other => other,
+                            };
+                            let same_show = single
+                                .get("show_permlink")
+                                .and_then(|s| s.as_str())
+                                .is_some_and(|s| s == permlink);
+                            if !same_show {
+                                continue;
+                            }
+                            let Some(song) = wire::episode(&single) else { continue };
+                            if append_unique(&mut songs, vec![song], 60) == 0 {
+                                continue;
+                            }
+                            parts::show_playlist(&PlaylistPage { playlist: playlist.clone(), songs: songs.clone() });
+                        }
+                    }
                     playlist.song_count = Some(songs.len() as u32);
                     return Ok(provider::Page::Playlist(PlaylistPage { playlist, songs }));
                 }
@@ -915,6 +970,17 @@ mod tests {
             "type": "show", "show_title": "Abo Atash", "permlink": "Abo-Atash",
         })];
         assert_eq!(newest_episode_name(&entries), None);
+    }
+
+    #[test]
+    fn appending_keeps_uniqueness_and_the_cap() {
+        let song = |id: &str| nori_plugin_sdk::types::Song { id: id.into(), ..Default::default() };
+        let mut base = vec![song("a")];
+        assert_eq!(append_unique(&mut base, vec![song("b"), song("a")], 3), 1);
+        assert_eq!(base.len(), 2);
+        assert_eq!(append_unique(&mut base, vec![song("c"), song("d")], 3), 1);
+        assert_eq!(base.len(), 3);
+        assert_eq!(append_unique(&mut base, vec![song("e")], 3), 0);
     }
 
     #[test]

@@ -56,12 +56,24 @@ The output is `target/wasm32-wasip2/release/nori_rj_plugin.wasm`. `Cargo.lock` i
 builds use the same SDK revision: the nori plugin SDK comes from the upstream repository at
 tag `v1.3.6` (`nori-plugin-sdk` in `Cargo.toml`).
 
-### Install / sideload
+### Install
 
-Copy the built module as `plugin.wasm` next to `strings/en.toml` in a folder, then
-**Settings › Plugins › Get plugins › Install from file** and point at the folder.
-A self-hosted repository (`.noriplugin` + static `index.json`) and an upstream submission
-to `norifm/nori-plugins` are planned; none of them is required to use this plugin.
+**From a repository (recommended).** In **Settings › Plugins › Get plugins › Repos**, add
+`YouEbr/nori-rj-plugin`. nori reads this repository's `index.json`, lists its releases and
+installs or updates them (the repository is checked at most once a day; versions can be
+pinned). The first signed installation pins the author's Ed25519 key; every later release is
+signed with the same key.
+
+**By file (fallback).** Download a `.noriplugin` from
+[Releases](https://github.com/YouEbr/nori-rj-plugin/releases), then:
+desktop — **Settings › Plugins › Get plugins › Install from file** and pick the file;
+Android — move the file to the device, then **Settings › Plugins › Get plugins ›
+Install from file**. A local file installs as **Unsigned**.
+
+**Signing-key custody.** The author's private key lives outside this repository, at
+`D:\Code.u0\nori-rj-signing\key.hex` (a hex seed, never committed); the public half appears
+in `index.json`. Keep the key file safe and back it up yourself: every update of an installed
+plugin must be signed with the key its users first pinned.
 
 ## Tests
 

@@ -13,6 +13,10 @@ pub fn safe(name: &str) -> String {
         .to_string()
 }
 
+/// Prefix of album ids that stand for podcast shows: episodes group under
+/// their show (wire::episode), and the provider opens the show as an album.
+pub const SHOW_ALBUM_PREFIX: &str = "show-";
+
 /// Title-case a name ONLY when it is entirely lowercase: "sasy" -> "Sasy",
 /// "Sasy", "2Pac" and "DJ Mamsi" stay untouched (as `cap` in rj_download.py).
 pub fn cap(s: &str) -> String {

@@ -160,6 +160,20 @@ pub fn episode(v: &Value) -> Option<Song> {
     } else {
         vec![ArtistRef { id: Some(artist.clone()), name: artist.clone() }]
     };
+    // The show is the album in Nori's vocabulary: every episode of a show
+    // groups under the show name and opens its album page ("show-..."). A
+    // standalone mix carries an empty show_permlink and IS its own show.
+    let show_permlink = str_of(v, "show_permlink")
+        .filter(|s| !s.is_empty())
+        .or_else(|| str_of(v, "permlink"));
+    let album = str_of(v, "show_title")
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| show_permlink
+            .clone()
+            .map(|p| naming::cap(&p.replace('-', " ")))
+            .unwrap_or_default());
+    let album_id = show_permlink
+        .map(|p| format!("{}{p}", naming::SHOW_ALBUM_PREFIX));
     // Composite over the episode namespace: songs and episodes collide
     // numerically (`mp3?id` and `podcast?id` answer different records), so
     // episode ids carry the pod prefix. See `song()`.
@@ -170,8 +184,8 @@ pub fn episode(v: &Value) -> Option<Song> {
         artist: artist.clone(),
         artist_id: if artist.is_empty() { None } else { Some(artist.clone()) },
         artists,
-        album: str_of(v, "show_title").unwrap_or_default(),
-        album_id: None,
+        album,
+        album_id,
         cover: str_of(v, "photo"),
         duration,
         track: 0,
@@ -295,6 +309,31 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn episode_groups_under_its_show_album() {
+        // The show is the album in Nori's vocabulary: episodes group under
+        // the show name and open its album page.
+        let v = json!({
+            "id": 4449, "title": "Abo Atash 127", "podcast_artist": "DJ Taba",
+            "show_title": "Abo Atash", "show_permlink": "Abo-Atash",
+            "permlink": "Abo-Atash-127", "created_at": "2024-07-29",
+        });
+        let e = episode(&v).expect("episode");
+        assert_eq!(e.album, "Abo Atash");
+        assert_eq!(e.album_id.as_deref(), Some("show-Abo-Atash"));
+        assert_eq!(e.artist, "DJ Taba");
+    }
+
+    #[test]
+    fn a_standalone_mix_groups_under_its_own_show() {
+        let v = json!({
+            "id": 5226, "title": "New Year Mix 2026", "podcast_artist": "Deejay Al",
+            "show_permlink": "", "permlink": "New-Year-Mix-2026-Deejay-Al",
+        });
+        let e = episode(&v).expect("episode");
+        assert_eq!(e.album_id.as_deref(), Some("show-New-Year-Mix-2026-Deejay-Al"));
+    }
+
     fn album_reference_uses_the_own_track_id() {
         // RJ resolves an album by any of its tracks' ids; the nested album
         // dict's id is a foreign namespace (1304 answers "Tohi", not this

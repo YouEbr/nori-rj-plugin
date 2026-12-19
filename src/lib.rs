@@ -294,6 +294,70 @@ impl NoriRj {
     fn anon(&self) -> RjClient {
         self.client.clone().unwrap_or_default()
     }
+
+    /// Resolve a show's episodes newest-first: the search endpoint's rolling
+    /// window answers fast and reliably; the show page sits behind a
+    /// Cloudflare challenge plain HTTP clients never pass, so it is only a
+    /// fallback. Resolved shows are cached for this instance's lifetime.
+    /// Shared by show playlists and by show album pages so both views agree.
+    fn resolve_show(&mut self, permlink: &str) -> (Vec<Value>, Option<Value>) {
+        let mut c = self.anon();
+        let mut resolved: Vec<Value> = self.shows.get(permlink).cloned().unwrap_or_default();
+        let mut show_entry: Option<Value> = None;
+        if resolved.is_empty() {
+            let query = permlink.replace('-', " ");
+            if let Ok(v) = c.search(&query) {
+                show_entry = v
+                    .get("shows")
+                    .and_then(|a| a.as_array())
+                    .and_then(|a| a.first().cloned());
+                let mut permlinks: Vec<String> = Vec::new();
+                if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
+                    for entry in arr {
+                        // A standalone mix carries an empty show_permlink and
+                        // IS its own show: accept its own permlink too, or it
+                        // resolves to no episodes and plays nothing.
+                        let same_show = entry
+                            .get("show_permlink")
+                            .and_then(|s| s.as_str())
+                            .is_some_and(|s| s == permlink)
+                            || entry
+                                .get("permlink")
+                                .and_then(|s| s.as_str())
+                                .is_some_and(|s| s == permlink);
+                        if let Some(per) = entry.get("permlink").and_then(|s| s.as_str()) {
+                            if same_show && !permlinks.iter().any(|p| p == per) && permlinks.len() < 30 {
+                                permlinks.push(per.to_string());
+                            }
+                        }
+                    }
+                }
+                if permlinks.is_empty() {
+                    // The show page sits behind a Cloudflare challenge plain
+                    // HTTP clients never pass: fallback only.
+                    let html = c
+                        .get_url(&format!("https://play.radiojavan.com/podcast/show/{permlink}"))
+                        .unwrap_or_default();
+                    permlinks.extend(episode_permlinks(&html, permlink));
+                }
+                for per in &permlinks {
+                    if let Ok(v) = c.podcast(per) {
+                        let single = match v {
+                            Value::Array(mut a) => a.drain(..).next().unwrap_or(Value::Null),
+                            other => other,
+                        };
+                        resolved.push(single);
+                    }
+                }
+                resolved.sort_by(|a, b| created_at(b).cmp(created_at(a)));
+                resolved.truncate(30);
+                if !resolved.is_empty() {
+                    self.shows.insert(permlink.to_string(), resolved.clone());
+                }
+            }
+        }
+        (resolved, show_entry)
+    }
 }
 
 /// Names under a search key: entries are strings or `{name}` records.
@@ -522,6 +586,44 @@ impl Provider for NoriRj {
                 }
             }
             provider::Request::Album(id) => {
+                if let Some(permlink) = id.strip_prefix(naming::SHOW_ALBUM_PREFIX) {
+                    // A show is an album in Nori's vocabulary: wire::episode
+                    // groups every track under its show name, so an episode's
+                    // "go to album" opens the show here. Resolve exactly the
+                    // way show playlists do (same window, same cache).
+                    let (resolved, show_entry) = self.resolve_show(permlink);
+                    if resolved.is_empty() {
+                        return Ok(provider::Page::None);
+                    }
+                    let songs: Vec<nori_plugin_sdk::types::Song> =
+                        resolved.iter().filter_map(wire::episode).collect();
+                    let (cover, owner) = episode_artwork(&resolved);
+                    let name = show_entry.as_ref()
+                        .and_then(|e| e.get("show_title").or_else(|| e.get("title")).and_then(|t| t.as_str()))
+                        .map(naming::cap)
+                        .unwrap_or_else(|| naming::cap(&permlink.replace('-', " ")));
+                    let artist = naming::pretty_artist(&owner.unwrap_or_default());
+                    let album = nori_plugin_sdk::types::Album {
+                        id: id.to_string(),
+                        name,
+                        artist: artist.clone(),
+                        artist_id: if artist.is_empty() { None } else { Some(artist) },
+                        cover: cover.or_else(|| {
+                            show_entry.as_ref()
+                                .and_then(|e| e.get("photo").and_then(|p| p.as_str()))
+                                .map(|s| s.to_string())
+                        }),
+                        song_count: songs.len() as u32,
+                        duration: 0,
+                        year: 0,
+                        released: None,
+                        kind: None,
+                        genre: None,
+                        starred: false,
+                        external: false,
+                    };
+                    return Ok(provider::Page::Album(AlbumPage { album, songs }));
+                }
                 let mut c = self.anon();
                 let v = c.song(&id)?;
                 let tracks = v.get("album_tracks").and_then(|t| t.as_array()).cloned();
@@ -646,63 +748,8 @@ impl Provider for NoriRj {
                     // instance's lifetime. The first song is the newest
                     // episode, so playing a show plays the newest episode.
                     let started = std::time::Instant::now();
+                    let (resolved, show_entry) = self.resolve_show(permlink);
                     let mut c = self.anon();
-                    let mut resolved: Vec<Value> = self.shows.get(permlink).cloned().unwrap_or_default();
-                    let mut show_entry: Option<Value> = None;
-                    if resolved.is_empty() {
-                        let query = permlink.replace('-', " ");
-                        if let Ok(v) = c.search(&query) {
-                            show_entry = v
-                                .get("shows")
-                                .and_then(|a| a.as_array())
-                                .and_then(|a| a.first().cloned());
-                            let mut permlinks: Vec<String> = Vec::new();
-                            if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
-                                for entry in arr {
-                                    // A standalone mix carries an empty
-                                    // show_permlink and IS its own show: accept
-                                    // its own permlink too, or it resolves to no
-                                    // episodes and plays nothing.
-                                    let same_show = entry
-                                        .get("show_permlink")
-                                        .and_then(|s| s.as_str())
-                                        .is_some_and(|s| s == permlink)
-                                        || entry
-                                            .get("permlink")
-                                            .and_then(|s| s.as_str())
-                                            .is_some_and(|s| s == permlink);
-                                    if let Some(per) = entry.get("permlink").and_then(|s| s.as_str()) {
-                                        if same_show && !permlinks.iter().any(|p| p == per) && permlinks.len() < 30 {
-                                            permlinks.push(per.to_string());
-                                        }
-                                    }
-                                }
-                            }
-                            if permlinks.is_empty() {
-                                // The show page sits behind a Cloudflare
-                                // challenge plain HTTP clients never pass:
-                                // fallback only.
-                                let html = c
-                                    .get_url(&format!("https://play.radiojavan.com/podcast/show/{permlink}"))
-                                    .unwrap_or_default();
-                                permlinks.extend(episode_permlinks(&html, permlink));
-                            }
-                            for per in &permlinks {
-                                if let Ok(v) = c.podcast(per) {
-                                    let single = match v {
-                                        Value::Array(mut a) => a.drain(..).next().unwrap_or(Value::Null),
-                                        other => other,
-                                    };
-                                    resolved.push(single);
-                                }
-                            }
-                            resolved.sort_by(|a, b| created_at(b).cmp(created_at(a)));
-                            resolved.truncate(30);
-                            if !resolved.is_empty() {
-                                self.shows.insert(permlink.to_string(), resolved.clone());
-                            }
-                        }
-                    }
                     log::write(
                         log::Level::Info,
                         &format!("show {permlink}: {} episode(s) in {}ms", resolved.len(), started.elapsed().as_millis()),
@@ -1019,6 +1066,49 @@ mod tests {
             "type": "show", "show_title": "Abo Atash", "permlink": "Abo-Atash",
         })];
         assert_eq!(newest_episode_name(&entries), None);
+    }
+
+    #[test]
+    fn a_show_opens_as_an_album_page() {
+        // The show cache answers without a network round trip, so the album
+        // page can be exercised on the host (fetch is a host import).
+        let mut p = NoriRj {
+            email: String::new(),
+            password: String::new(),
+            client: None,
+            signed_in: false,
+            ended: false,
+            streams: HashMap::new(),
+            shows: HashMap::from([(
+                "Abo-Atash".to_string(),
+                vec![
+                    serde_json::json!({
+                        "id": 4449, "title": "Abo Atash 127", "podcast_artist": "DJ Taba",
+                        "show_title": "Abo Atash", "show_permlink": "Abo-Atash",
+                        "permlink": "Abo-Atash-127", "created_at": "2024-07-29",
+                    }),
+                    serde_json::json!({
+                        "id": 4134, "title": "Abo Atash 126", "podcast_artist": "DJ Taba",
+                        "show_title": "Abo Atash", "show_permlink": "Abo-Atash",
+                        "permlink": "Abo-Atash-126", "created_at": "2024-01-05",
+                    }),
+                ],
+            )]),
+        };
+        match p.read(provider::Request::Album("show-Abo-Atash".into())) {
+            Ok(provider::Page::Album(page)) => {
+                assert_eq!(page.album.id, "show-Abo-Atash");
+                assert_eq!(page.album.song_count, 2);
+                assert_eq!(page.songs.len(), 2);
+                assert!(
+                    page.songs
+                        .iter()
+                        .all(|s| s.album_id.as_deref() == Some("show-Abo-Atash"))
+                );
+            }
+            Ok(other) => panic!("expected a show album page, got {other:?}"),
+            Err(e) => panic!("read failed: {e:?}"),
+        }
     }
 
     fn song(id: &str) -> nori_plugin_sdk::types::Song {

@@ -88,6 +88,42 @@ fn show_playlist(entry: &Value) -> Option<nori_plugin_sdk::types::Playlist> {
     })
 }
 
+/// Search artist entries carry a name and a photo; map them to records with
+/// artwork instead of bare names.
+fn search_artists(v: &Value) -> Vec<nori_plugin_sdk::types::Artist> {
+    v.get("artists")
+        .and_then(|a| a.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|e| {
+                    let name = e.get("name").or_else(|| e.get("query")).and_then(|s| s.as_str())?;
+                    let photo = e.get("photo").or_else(|| e.get("thumbnail")).and_then(|s| s.as_str());
+                    Some(wire::artist(name, photo, None))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The liked list answered as song records: everything in it IS liked, so
+/// each record is marked starred — the Favorites tab filters on that mark.
+fn liked_songs(liked: &[Value]) -> Vec<nori_plugin_sdk::types::Song> {
+    let mut songs: Vec<nori_plugin_sdk::types::Song> = liked.iter().filter_map(wire::song).collect();
+    for s in &mut songs {
+        s.starred = true;
+    }
+    songs
+}
+
+/// Whether the liked list holds `song_id` (RJ answers ids as numbers or
+/// strings); a verification read after a star write.
+fn liked_contains(liked: &[Value], song_id: &str) -> bool {
+    liked.iter().any(|e| match e.get("id") {
+        Some(v) => v.as_str() == Some(song_id) || v.as_i64().is_some_and(|n| n.to_string() == song_id),
+        None => false,
+    })
+}
+
 /// Append `add` to `base` keeping uniqueness by song id and the cap, newest
 /// first; returns how many were added.
 fn append_unique(base: &mut Vec<nori_plugin_sdk::types::Song>, add: Vec<nori_plugin_sdk::types::Song>, cap: usize) -> usize {
@@ -322,9 +358,12 @@ impl Provider for NoriRj {
             stars: has_account,
             scrobbles: false,
             sections: vec![
+                // No Albums section: Nori derives the Library tabs from these
+                // sections, so dropping Albums also drops the Albums tab —
+                // the user's decision was to keep "All" to favorites,
+                // artists and playlists (Radio Javan has no user albums).
                 provider::LibrarySection::Songs,
                 provider::LibrarySection::Favorites,
-                provider::LibrarySection::Albums,
                 provider::LibrarySection::Artists,
                 provider::LibrarySection::Playlists,
             ],
@@ -348,30 +387,31 @@ impl Provider for NoriRj {
             provider::Request::HomeFeed => {
                 let mut c = self.anon();
                 let mut shelves: Vec<Shelf> = Vec::new();
-                // Up to three browse pages per shelf: the website scrolls
-                // past the first 20; three pages keep home cheap and full.
+                // Up to ten browse pages per shelf (200 items): the website's
+                // expanded lists run far past the first page; ten pages keep
+                // home close to them without walking every page.
                 for (title, kind) in [("Trending", "trending"), ("Popular", "popular"), ("Featured", "featured")] {
-                    let items = browse_pages(&mut c, "mp3s", kind, 3);
+                    let items = browse_pages(&mut c, "mp3s", kind, 10);
                     let mut seen: HashSet<String> = HashSet::new();
                     let mut songs: Vec<nori_plugin_sdk::types::Song> = items
                         .iter()
                         .filter_map(wire::song)
                         .filter(|s| seen.insert(s.id.clone()))
                         .collect();
-                    songs.truncate(60);
+                    songs.truncate(200);
                     if !songs.is_empty() {
                         shelves.push(Shelf { title: title.to_string(), songs, albums: Vec::new(), artists: Vec::new(), playlists: Vec::new() });
                     }
                 }
                 // Albums shelf: one record per album name+artist (track ids
                 // differ per song, so id dedupe would never collapse them).
-                let album_items = browse_pages(&mut c, "mp3s", "albums", 3);
+                let album_items = browse_pages(&mut c, "mp3s", "albums", 10);
                 let mut seen: HashSet<String> = HashSet::new();
                 let albums: Vec<nori_plugin_sdk::types::Album> = album_items
                     .iter()
                     .filter_map(wire::album)
                     .filter(|a| !a.name.is_empty() && seen.insert(album_key(a)))
-                    .take(60)
+                    .take(200)
                     .collect();
                 if !albums.is_empty() {
                     shelves.push(Shelf { title: "Albums".to_string(), songs: Vec::new(), albums, artists: Vec::new(), playlists: Vec::new() });
@@ -383,7 +423,7 @@ impl Provider for NoriRj {
                 let mut seen_shows: HashSet<String> = HashSet::new();
                 let mut by_show: HashMap<String, Vec<Value>> = HashMap::new();
                 for kind in ["shows", "popular", "featured", "talk"] {
-                    for entry in browse_pages(&mut c, "podcasts", kind, 3) {
+                    for entry in browse_pages(&mut c, "podcasts", kind, 10) {
                         let perm = entry
                             .get("show_permlink")
                             .or_else(|| entry.get("permlink"))
@@ -410,7 +450,7 @@ impl Provider for NoriRj {
                 }
                 podcasts.sort_by(|a, b| b.0.cmp(&a.0));
                 let podcasts: Vec<nori_plugin_sdk::types::Playlist> =
-                    podcasts.into_iter().map(|(_, p)| p).take(60).collect();
+                    podcasts.into_iter().map(|(_, p)| p).take(200).collect();
                 if !podcasts.is_empty() {
                     shelves.push(Shelf { title: "Podcasts".to_string(), songs: Vec::new(), albums: Vec::new(), artists: Vec::new(), playlists: podcasts });
                 }
@@ -448,10 +488,7 @@ impl Provider for NoriRj {
                             .collect()
                     })
                     .unwrap_or_default();
-                let artists: Vec<nori_plugin_sdk::types::Artist> = names_of(&v, "artists")
-                    .into_iter()
-                    .map(|name| wire::artist(&name, None, None))
-                    .collect();
+                let artists: Vec<nori_plugin_sdk::types::Artist> = search_artists(&v);
                 let mut playlists: Vec<nori_plugin_sdk::types::Playlist> = v
                     .get("playlists")
                     .and_then(|a| a.as_array())
@@ -563,16 +600,12 @@ impl Provider for NoriRj {
             provider::Request::Starred => {
                 let c = self.authed()?;
                 let liked = c.liked()?;
-                let songs: Vec<nori_plugin_sdk::types::Song> = liked.iter().filter_map(wire::song).collect();
-                Ok(provider::Page::Songs(songs))
+                Ok(provider::Page::Songs(liked_songs(&liked)))
             }
             provider::Request::Artists => {
                 let c = self.authed()?;
                 let v = c.own_profile()?;
-                let artists: Vec<nori_plugin_sdk::types::Artist> = names_of(&v, "artists")
-                    .into_iter()
-                    .map(|name| wire::artist(&name, None, None))
-                    .collect();
+                let artists: Vec<nori_plugin_sdk::types::Artist> = search_artists(&v);
                 Ok(provider::Page::Artists(artists))
             }
             provider::Request::Albums((_, count, offset)) => {
@@ -796,7 +829,23 @@ impl Provider for NoriRj {
                         return Ok(());
                     }
                     match c.vote_set(&song_id, vote_kind, true) {
-                        Ok(v) if v.get("success").and_then(|s| s.as_bool()) == Some(true) => Ok(()),
+                        Ok(v) if v.get("success").and_then(|s| s.as_bool()) == Some(true) => {
+                            // A fast back-to-back star can miss while the
+                            // session rotates: verify against the liked list
+                            // and retry once before falling back to the
+                            // device-stored favorite.
+                            if liked_contains(&c.liked()?, &song_id, vote_kind) {
+                                return Ok(());
+                            }
+                            c.vote_set(&song_id, vote_kind, true)?;
+                            if liked_contains(&c.liked()?, &song_id, vote_kind) {
+                                return Ok(());
+                            }
+                            Err(Error {
+                                kind: ErrorKind::Unsupported,
+                                detail: "Radio Javan keeps no account likes".into(),
+                            })
+                        }
                         _ => Err(Error {
                             kind: ErrorKind::Unsupported,
                             detail: "Radio Javan keeps no account likes".into(),
@@ -997,6 +1046,40 @@ mod tests {
     }
 
     #[test]
+    fn search_artists_carry_their_picture() {
+        let v = serde_json::json!({
+            "artists": [
+                {
+                    "type": "artist",
+                    "name": "DJ Taba",
+                    "id": "DJ-Taba",
+                    "photo": "https://assets.rjassets.com/dj-taba.jpg",
+                    "thumbnail": "https://assets.rjassets.com/dj-taba-thumb.jpg",
+                }
+            ]
+        });
+        let artists = search_artists(&v);
+        assert_eq!(artists.len(), 1);
+        assert_eq!(artists[0].name, "DJ Taba");
+        assert_eq!(artists[0].cover.as_deref(), Some("https://assets.rjassets.com/dj-taba.jpg"));
+        assert_eq!(artists[0].image_url.as_deref(), Some("https://assets.rjassets.com/dj-taba.jpg"));
+    }
+
+    #[test]
+    fn liked_songs_are_marked_starred() {
+        let liked = vec![serde_json::json!({
+            "id": 60144,
+            "song": "Abo Atash",
+            "artist": "Hassan Noorafshan",
+        })];
+        let songs = liked_songs(&liked);
+        assert_eq!(songs.len(), 1);
+        assert!(songs[0].starred);
+        assert!(liked_contains(&liked, "60144"));
+        assert!(!liked_contains(&liked, "1"));
+    }
+
+    #[test]
     fn appending_keeps_uniqueness_and_the_cap() {
         let mut base = vec![song("a")];
         assert_eq!(append_unique(&mut base, vec![song("b"), song("a")], 3), 1);
@@ -1038,7 +1121,7 @@ mod tests {
             )
             .expect("rules");
         let sections = rules.sections;
-        assert!(sections.contains(&provider::LibrarySection::Albums));
+        assert!(!sections.contains(&provider::LibrarySection::Albums));
         assert!(sections.contains(&provider::LibrarySection::Songs));
         assert!(sections.contains(&provider::LibrarySection::Playlists));
     }

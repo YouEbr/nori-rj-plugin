@@ -407,9 +407,18 @@ impl Provider for NoriRj {
     fn check(&mut self, profile: provider::Profile) -> Result<provider::Profile, Error> {
         log::write(log::Level::Info, &format!("check: user={} password_len={}", profile.user.trim(), profile.password.len()));
         let mut c = RjClient::new();
-        c.app_config()?;
-        c.login(profile.user.trim(), &profile.password)?;
-        Ok(profile)
+        // Probe the account so a wrong password blocks the add button. Only a
+        // clear auth rejection does: a transport or parse hiccup (which is what
+        // greyed the button on Android) must not disable it — the real login
+        // still runs on open().
+        match c.app_config().and_then(|_| c.login(profile.user.trim(), &profile.password)) {
+            Ok(_) => Ok(profile),
+            Err(e) if matches!(e.kind, ErrorKind::Unauthorized) => Err(e),
+            Err(e) => {
+                log::write(log::Level::Info, &format!("check: soft-fail {:?}, enabling add anyway", e.kind));
+                Ok(profile)
+            }
+        }
     }
 
     fn rules(&mut self, profile: provider::Profile, guest: bool) -> Option<provider::ProfileRules> {

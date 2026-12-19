@@ -148,6 +148,7 @@ impl RjClient {
         body: Option<Vec<u8>>,
         need_login: bool,
     ) -> Result<Value, Error> {
+        let logged = url.clone();
         let req = Request {
             method,
             url,
@@ -156,9 +157,9 @@ impl RjClient {
             timeout_ms: Some(30_000),
         };
         let resp = fetch(&req)?;
-        log::write(log::Level::Info, &format!("RJ {method:?} {url} -> HTTP {}", resp.status));
+        log::write(log::Level::Info, &format!("RJ {method:?} {logged} -> HTTP {}", resp.status));
         if resp.body.len() < 300 {
-            log::write(log::Level::Info, &format!("RJ {url} body: {}", String::from_utf8_lossy(&resp.body)));
+            log::write(log::Level::Info, &format!("RJ {logged} body: {}", String::from_utf8_lossy(&resp.body)));
         }
         self.take_cookies(&resp.headers);
         if resp.status == 401 || resp.status == 403 {

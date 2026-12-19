@@ -674,7 +674,7 @@ impl Provider for NoriRj {
                         log::Level::Info,
                         &format!("show {permlink}: {} episode(s) in {}ms", resolved.len(), started.elapsed().as_millis()),
                     );
-                    let songs: Vec<nori_plugin_sdk::types::Song> =
+                    let mut songs: Vec<nori_plugin_sdk::types::Song> =
                         resolved.iter().filter_map(wire::episode).collect();
                     // The search's own show entry carries the real title,
                     // owner and artwork; the synthetic record only as fallback.
@@ -972,9 +972,32 @@ mod tests {
         assert_eq!(newest_episode_name(&entries), None);
     }
 
+    fn song(id: &str) -> nori_plugin_sdk::types::Song {
+        nori_plugin_sdk::types::Song {
+            id: id.into(),
+            title: String::new(),
+            artist: String::new(),
+            artist_id: None,
+            artists: Vec::new(),
+            album: String::new(),
+            album_id: None,
+            cover: None,
+            duration: 0,
+            track: 0,
+            disc: 0,
+            year: 0,
+            genre: None,
+            starred: false,
+            external: false,
+            explicit: nori_plugin_sdk::types::Explicit::Unknown,
+            replay_gain: None,
+            bpm: 0,
+            rating: 0,
+        }
+    }
+
     #[test]
     fn appending_keeps_uniqueness_and_the_cap() {
-        let song = |id: &str| nori_plugin_sdk::types::Song { id: id.into(), ..Default::default() };
         let mut base = vec![song("a")];
         assert_eq!(append_unique(&mut base, vec![song("b"), song("a")], 3), 1);
         assert_eq!(base.len(), 2);

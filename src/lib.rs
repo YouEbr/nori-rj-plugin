@@ -863,6 +863,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn home_cards_name_the_newest_episode() {
+        let entries = vec![
+            serde_json::json!({
+                "type": "show", "show_permlink": "Abo-Atash",
+                "show_title": "Abo Atash", "permlink": "Abo-Atash",
+            }),
+            serde_json::json!({
+                "type": "podcast", "show_permlink": "Abo-Atash",
+                "title": "Abo Atash 126", "created_at": "2024-01-05",
+            }),
+            serde_json::json!({
+                "type": "podcast", "show_permlink": "Abo-Atash",
+                "title": "Abo Atash 127", "created_at": "2024-07-29",
+            }),
+        ];
+        assert_eq!(newest_episode_name(&entries).as_deref(), Some("Abo Atash 127"));
+    }
+
+    #[test]
+    fn show_entries_alone_have_no_episode_name() {
+        let entries = vec![serde_json::json!({
+            "type": "show", "show_title": "Abo Atash", "permlink": "Abo-Atash",
+        })];
+        assert_eq!(newest_episode_name(&entries), None);
+    }
+
+    #[test]
     fn library_sections_carry_albums() {
         // Library "All" builds its shelves from rules.sections in order:
         // albums must be offered, so the page is not only playlists.
@@ -978,35 +1005,3 @@ const MANIFEST: Manifest = Manifest {
 };
 
 nori_plugin_sdk::plugin!(NoriRj, MANIFEST, provider);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn home_cards_name_the_newest_episode() {
-        let entries = vec![
-            serde_json::json!({
-                "type": "show", "show_permlink": "Abo-Atash",
-                "show_title": "Abo Atash", "permlink": "Abo-Atash",
-            }),
-            serde_json::json!({
-                "type": "podcast", "show_permlink": "Abo-Atash",
-                "title": "Abo Atash 126", "created_at": "2024-01-05",
-            }),
-            serde_json::json!({
-                "type": "podcast", "show_permlink": "Abo-Atash",
-                "title": "Abo Atash 127", "created_at": "2024-07-29",
-            }),
-        ];
-        assert_eq!(newest_episode_name(&entries).as_deref(), Some("Abo Atash 127"));
-    }
-
-    #[test]
-    fn show_entries_alone_have_no_episode_name() {
-        let entries = vec![serde_json::json!({
-            "type": "show", "show_title": "Abo Atash", "permlink": "Abo-Atash",
-        })];
-        assert_eq!(newest_episode_name(&entries), None);
-    }
-}

@@ -7,13 +7,16 @@ use nori_plugin_sdk::log;
 use nori_plugin_sdk::types::{Error, ErrorKind};
 use serde_json::{json, Value};
 
-pub const BASE: &str = "https://rj-deskcloud.com/api2/";
+/// The web app's API realm: its session endpoints authenticate only there,
+/// with its session cookie (verified by watching its own requests and by
+/// replaying them from plain HTTP/1.1 clients).
+pub const BASE: &str = "https://play.radiojavan.com/api/p/";
 
 /// The static client key Radio Javan's own web app sends; not a secret.
 pub const API_KEY: &str = "40e87948bd4ef75efe61205ac5f468a9fd2b970511acf58c49706ecb984f1d67";
 
-const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) RadioJavan/5.2.0 Chrome/130.0.6723.118 Electron/33.2.0 Safari/537.36";
-const RJ_USER_AGENT: &str = "Radio Javan/5.2.0 (Desktop) com.radioJavan.rj.desktop";
+const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.6723.118 Safari/537.36";
+const RJ_USER_AGENT: &str = "Radio Javan/5.3.0 (Web) com.radioJavan.rj.web";
 
 /// Percent-encode a query value: unreserved characters kept, everything else
 /// (spaces, '+', Persian text) encoded over UTF-8 bytes.
@@ -120,15 +123,40 @@ impl RjClient {
         if body.is_some() {
             headers.push(Header { name: "Content-Type".into(), value: "application/json".into() });
         }
+        self.send(method, url, headers, body.map(|b| serde_json::to_vec(&b).unwrap_or_default()), need_login)
+    }
+
+    /// One form-urlencoded POST: the web app logs in with `login_email` and
+    /// `login_password` as form fields; its JSON body answers 500 there.
+    fn login_form(&mut self, email: &str, password: &str) -> Result<Value, Error> {
+        let mut headers = self.base_headers();
+        headers.push(Header { name: "Content-Type".into(), value: "application/x-www-form-urlencoded".into() });
+        let body = format!(
+            "login_email={}&login_password={}",
+            enc(email),
+            enc(password),
+        );
+        self.send(Method::Post, String::from(BASE) + "login", headers, Some(body.into_bytes()), false)
+    }
+
+    /// Sends one prepared request and reads its answer.
+    fn send(
+        &mut self,
+        method: Method,
+        url: String,
+        headers: Vec<Header>,
+        body: Option<Vec<u8>>,
+        need_login: bool,
+    ) -> Result<Value, Error> {
         let req = Request {
             method,
             url,
             headers,
-            body: body.map(|b| serde_json::to_vec(&b).unwrap_or_default()),
+            body,
             timeout_ms: Some(30_000),
         };
         let resp = fetch(&req)?;
-        log::write(log::Level::Info, &format!("RJ {method:?} {endpoint} -> HTTP {}", resp.status));
+        log::write(log::Level::Info, &format!("RJ {method:?} {url} -> HTTP {}", resp.status));
         if resp.body.len() < 300 {
             log::write(log::Level::Info, &format!("RJ {endpoint} body: {}", String::from_utf8_lossy(&resp.body)));
         }
@@ -164,15 +192,10 @@ impl RjClient {
         self.call(Method::Get, "app_config", &[], None, false)
     }
 
-    /// Email + password login on a free account.
+    /// Email + password login on a free account: form fields, as the web app
+    /// sends them on this realm.
     pub fn login(&mut self, email: &str, password: &str) -> Result<(), Error> {
-        let v = self.call(
-            Method::Post,
-            "login",
-            &[],
-            Some(json!({ "login_email": email, "login_password": password })),
-            false,
-        )?;
+        let v = self.login_form(email, password)?;
         match v.get("success").and_then(|s| s.as_bool()) {
             Some(true) => Ok(()),
             _ => Err(Error { kind: ErrorKind::Unauthorized, detail: "login rejected".into() }),

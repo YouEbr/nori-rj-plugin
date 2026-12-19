@@ -19,6 +19,15 @@
       "category": "service",
       "versions": [
         {
+          "version": "0.1.0-rc.2",
+          "api": 10,
+          "released": "2026-12-19",
+          "url": "https://github.com/YouEbr/nori-rj-plugin/releases/download/v0.1.0-rc.2/nori-rj-plugin-0.1.0-rc.2.noriplugin",
+          "sha256": "a723b1378125a31494802e97319827b0cc53a8ce3794394305247d871c2adf14",
+          "key": "eb998b8e1f07fac57c0083b52365ae1e7331aa356752db5806ca0dc85fde69ce",
+          "signature": "bf0924ad4dbade9fa4ff5e46cebdc267ce3895e7e747a8cd1302483a8e6dd8fc730d62da25a96292f330d1b569cf7b264134d4d17d3b8167c647bb5e32a2fd0a"
+        },
+        {
           "version": "0.1.0-rc.1",
           "api": 10,
           "released": "2026-12-19",

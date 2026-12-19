@@ -549,10 +549,18 @@ impl Provider for NoriRj {
                     if let Ok(v) = c.search(&query) {
                         if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
                             for entry in arr {
+                                // A standalone mix carries an empty
+                                // show_permlink and IS its own show: accept
+                                // its own permlink too, or it resolves to no
+                                // episodes and plays nothing.
                                 let same_show = entry
                                     .get("show_permlink")
                                     .and_then(|s| s.as_str())
-                                    .is_some_and(|s| s == permlink);
+                                    .is_some_and(|s| s == permlink)
+                                    || entry
+                                        .get("permlink")
+                                        .and_then(|s| s.as_str())
+                                        .is_some_and(|s| s == permlink);
                                 if let Some(per) = entry.get("permlink").and_then(|s| s.as_str()) {
                                     if same_show && !permlinks.contains(&per.to_string()) && permlinks.len() < 30 {
                                         permlinks.push(per.to_string());

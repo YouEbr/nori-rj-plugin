@@ -9,6 +9,9 @@ use serde_json::{json, Value};
 
 pub const BASE: &str = "https://rj-deskcloud.com/api2/";
 
+/// The static client key Radio Javan's own web app sends; not a secret.
+pub const API_KEY: &str = "40e87948bd4ef75efe61205ac5f468a9fd2b970511acf58c49706ecb984f1d67";
+
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) RadioJavan/5.2.0 Chrome/130.0.6723.118 Electron/33.2.0 Safari/537.36";
 const RJ_USER_AGENT: &str = "Radio Javan/5.2.0 (Desktop) com.radioJavan.rj.desktop";
 
@@ -51,6 +54,10 @@ impl RjClient {
             Header { name: "Accept-Language".into(), value: "en-US".into() },
             Header { name: "x-rj-user-agent".into(), value: RJ_USER_AGENT.into() },
             Header { name: "User-Agent".into(), value: USER_AGENT.into() },
+            // The web app's static client key and proxy marker, seen on its
+            // own authenticated requests; harmless on the public ones.
+            Header { name: "x-api-key".into(), value: API_KEY.into() },
+            Header { name: "x-rj-proxy-client".into(), value: "client".into() },
         ];
         if let Some(c) = &self.cookie {
             h.push(Header { name: "Cookie".into(), value: c.clone() });
@@ -254,23 +261,22 @@ impl RjClient {
         self.call(Method::Get, "user_profile", &[], None, true)
     }
 
-    /// The like toggle, exactly as radiojavanapi's `__toggle_like__`: one
-    /// endpoint flips the state; the answer contains `vote` when the song is
-    /// liked afterwards. `kind` is "mp3" or "podcast".
-    pub fn vote_toggle(&mut self, id: &str, kind: &str) -> Result<Value, Error> {
+    /// Sets the like state instead of toggling it: `vote=5` sets the like and
+    /// `remove=1` removes it. That is the contract Radio Javan's own web app
+    /// uses today (verified by watching its requests); the toggle radiojavanapi
+    /// ships predates it and unsets rather than sets. `kind` is "mp3" or
+    /// "podcast".
+    pub fn vote_set(&mut self, id: &str, kind: &str, on: bool) -> Result<Value, Error> {
         let endpoint = if kind == "podcast" { "podcast_vote" } else { "mp3_vote" };
-        self.call(
-            Method::Get,
-            endpoint,
-            &[
-                ("id".into(), id.into()),
-                ("type".into(), kind.into()),
-                ("vote".into(), "5".into()),
-                ("remove".into(), "1".into()),
-            ],
-            None,
-            true,
-        )
+        let mut query: Vec<(String, String)> = vec![
+            ("id".into(), id.into()),
+            ("type".into(), kind.into()),
+            ("vote".into(), "5".into()),
+        ];
+        if !on {
+            query.push(("remove".into(), "1".into()));
+        }
+        self.call(Method::Get, endpoint, &query, None, true)
     }
 
     pub fn follow_artist(&mut self, name: &str, on: bool) -> Result<(), Error> {

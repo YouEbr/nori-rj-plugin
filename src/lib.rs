@@ -618,26 +618,24 @@ impl Provider for NoriRj {
         match change {
             provider::Change::Star((kind, id, on)) => match kind {
                 provider::StarKind::Song => {
-                    // Best effort: RJ's vote endpoint answers success:false
-                    // for this account (probed), so a star that does not land
-                    // says Unsupported and nori keeps the favorite on this
-                    // device instead — never a failure for the listener.
+                    // Set the like state directly (vote=5 sets, remove=1
+                    // removes). Best effort: RJ's session endpoints only
+                    // authenticate browser-stack requests (probed), so an
+                    // account like often does not land; a star that does not
+                    // land says Unsupported and nori keeps the favorite on
+                    // this device instead — never a failure for the listener.
                     let pod = naming::is_pod(&id);
                     let vote_kind = if pod { "podcast" } else { "mp3" };
                     let song_id = naming::rj_id(&id).to_string();
-                    match c.vote_toggle(&song_id, vote_kind) {
-                        // The toggle semantics of radiojavanapi's
-                        // __like__/__unlike__.
-                        Ok(first) => {
-                            let has_vote = first.get("vote").is_some();
-                            if on && !has_vote {
-                                c.vote_toggle(&song_id, vote_kind)?;
-                            } else if !on && has_vote {
-                                c.vote_toggle(&song_id, vote_kind)?;
-                            }
-                            Ok(())
-                        }
-                        Err(_) => Err(Error {
+                    if !on {
+                        // Unliking is best effort: an already-unliked song
+                        // answers success:false, which is fine.
+                        let _ = c.vote_set(&song_id, vote_kind, false);
+                        return Ok(());
+                    }
+                    match c.vote_set(&song_id, vote_kind, true) {
+                        Ok(v) if v.get("success").and_then(|s| s.as_bool()) == Some(true) => Ok(()),
+                        _ => Err(Error {
                             kind: ErrorKind::Unsupported,
                             detail: "Radio Javan keeps no account likes".into(),
                         }),

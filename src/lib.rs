@@ -454,10 +454,12 @@ impl Provider for NoriRj {
                             .collect()
                     })
                     .unwrap_or_default();
+                // The artist endpoint answers its whole song list in one
+                // response; cap nothing (80 songs came back for Benyamin).
                 let top_songs: Vec<nori_plugin_sdk::types::Song> = v
                     .get("mp3s")
                     .and_then(|a| a.as_array())
-                    .map(|arr| arr.iter().take(30).filter_map(wire::song).collect())
+                    .map(|arr| arr.iter().filter_map(wire::song).collect())
                     .unwrap_or_default();
                 let artist = wire::artist(&name, photo.as_deref(), Some(albums.len() as u32));
                 Ok(provider::Page::Artist(ArtistPage { artist, albums, top_songs }))

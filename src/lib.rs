@@ -834,11 +834,11 @@ impl Provider for NoriRj {
                             // session rotates: verify against the liked list
                             // and retry once before falling back to the
                             // device-stored favorite.
-                            if liked_contains(&c.liked()?, &song_id, vote_kind) {
+                            if liked_contains(&c.liked()?, &song_id) {
                                 return Ok(());
                             }
                             c.vote_set(&song_id, vote_kind, true)?;
-                            if liked_contains(&c.liked()?, &song_id, vote_kind) {
+                            if liked_contains(&c.liked()?, &song_id) {
                                 return Ok(());
                             }
                             Err(Error {

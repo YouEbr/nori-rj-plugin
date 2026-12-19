@@ -158,7 +158,7 @@ impl RjClient {
         let resp = fetch(&req)?;
         log::write(log::Level::Info, &format!("RJ {method:?} {url} -> HTTP {}", resp.status));
         if resp.body.len() < 300 {
-            log::write(log::Level::Info, &format!("RJ {endpoint} body: {}", String::from_utf8_lossy(&resp.body)));
+            log::write(log::Level::Info, &format!("RJ {url} body: {}", String::from_utf8_lossy(&resp.body)));
         }
         self.take_cookies(&resp.headers);
         if resp.status == 401 || resp.status == 403 {

@@ -88,6 +88,25 @@ fn show_playlist(entry: &Value) -> Option<nori_plugin_sdk::types::Playlist> {
     })
 }
 
+/// Artwork and owner from the newest resolved episode, for show records that
+/// carry none of their own (the synthetic fallback path).
+fn episode_artwork(resolved: &[Value]) -> (Option<String>, Option<String>) {
+    let Some(first) = resolved.first() else {
+        return (None, None);
+    };
+    let cover = first
+        .get("photo_large")
+        .or_else(|| first.get("photo"))
+        .and_then(|s| s.as_str())
+        .map(|s| s.to_string());
+    let owner = first
+        .get("podcast_artist")
+        .and_then(|s| s.as_str())
+        .map(|s| naming::pretty_artist(s.trim()))
+        .filter(|s| !s.is_empty());
+    (cover, owner)
+}
+
 /// The newest episode's title among `entries`: episode-shaped entries carry
 /// `type`, `title` and `created_at`; show entries carry neither title-bearing
 /// episode fields, so they never win.
@@ -657,6 +676,15 @@ impl Provider for NoriRj {
                             starred: None,
                         });
                     playlist.id = id.to_string();
+                    if playlist.cover.is_none() || playlist.owner.is_none() {
+                        let (cover, owner) = episode_artwork(&resolved);
+                        if playlist.cover.is_none() {
+                            playlist.cover = cover;
+                        }
+                        if playlist.owner.is_none() {
+                            playlist.owner = owner;
+                        }
+                    }
                     playlist.song_count = Some(songs.len() as u32);
                     return Ok(provider::Page::Playlist(PlaylistPage { playlist, songs }));
                 }
@@ -887,6 +915,19 @@ mod tests {
             "type": "show", "show_title": "Abo Atash", "permlink": "Abo-Atash",
         })];
         assert_eq!(newest_episode_name(&entries), None);
+    }
+
+    #[test]
+    fn episode_artwork_comes_from_the_newest_episode() {
+        let resolved = vec![serde_json::json!({
+            "photo_large": "https://assets.rjassets.com/x.jpg",
+            "podcast_artist": "DJ Taba",
+        })];
+        let (cover, owner) = episode_artwork(&resolved);
+        assert_eq!(cover.as_deref(), Some("https://assets.rjassets.com/x.jpg"));
+        assert_eq!(owner.as_deref(), Some("DJ Taba"));
+        let (none, none2) = episode_artwork(&[]);
+        assert!(none.is_none() && none2.is_none());
     }
 
     #[test]

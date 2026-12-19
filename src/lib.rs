@@ -88,6 +88,21 @@ fn show_playlist(entry: &Value) -> Option<nori_plugin_sdk::types::Playlist> {
     })
 }
 
+/// The newest episode's title among `entries`: episode-shaped entries carry
+/// `type`, `title` and `created_at`; show entries carry neither title-bearing
+/// episode fields, so they never win.
+fn newest_episode_name(entries: &[Value]) -> Option<String> {
+    entries
+        .iter()
+        .filter(|e| e.get("type").and_then(|t| t.as_str()) == Some("podcast"))
+        .filter(|e| e.get("created_at").is_some())
+        .max_by(|a, b| created_at(a).cmp(created_at(b)))
+        .and_then(|e| e.get("title").and_then(|s| s.as_str()))
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+}
+
 /// One playlist per unique show_permlink in `entries`, skipping shows `seen`
 /// already holds, capped by the caller.
 fn collect_shows(
@@ -328,19 +343,39 @@ impl Provider for NoriRj {
                 }
                 // Podcasts shelf: shows as playlists (see the module docs).
                 // RJ lists far more shows than one browse kind carries: the
-                // kinds are unioned, deduped by show, capped at 60.
+                // kinds are unioned, deduped by show. Cards name the show by
+                // its newest episode (what RJ's own cards show), newest first.
                 let mut seen_shows: HashSet<String> = HashSet::new();
-                let mut podcasts: Vec<nori_plugin_sdk::types::Playlist> = Vec::new();
+                let mut by_show: HashMap<String, Vec<Value>> = HashMap::new();
                 for kind in ["shows", "popular", "featured", "talk"] {
                     for entry in browse_pages(&mut c, "podcasts", kind, 3) {
-                        if let Some(show) = show_playlist(&entry) {
-                            if seen_shows.insert(show.id.clone()) {
-                                podcasts.push(show);
-                            }
+                        let perm = entry
+                            .get("show_permlink")
+                            .or_else(|| entry.get("permlink"))
+                            .and_then(|s| s.as_str())
+                            .unwrap_or("")
+                            .trim()
+                            .to_string();
+                        if !perm.is_empty() {
+                            by_show.entry(perm).or_default().push(entry);
                         }
                     }
                 }
-                podcasts.truncate(60);
+                let mut podcasts: Vec<(String, nori_plugin_sdk::types::Playlist)> = Vec::new();
+                for (perm, entries) in by_show {
+                    let Some(mut show) = show_playlist(&entries[0]) else { continue };
+                    if let Some(name) = newest_episode_name(&entries) {
+                        show.name = name;
+                    }
+                    if seen_shows.insert(show.id.clone()) {
+                        // ISO dates sort lexicographically.
+                        let at = entries.iter().map(created_at).max().unwrap_or("").to_string();
+                        podcasts.push((at, show));
+                    }
+                }
+                podcasts.sort_by(|a, b| b.0.cmp(&a.0));
+                let podcasts: Vec<nori_plugin_sdk::types::Playlist> =
+                    podcasts.into_iter().map(|(_, p)| p).take(60).collect();
                 if !podcasts.is_empty() {
                     shelves.push(Shelf { title: "Podcasts".to_string(), songs: Vec::new(), albums: Vec::new(), artists: Vec::new(), playlists: podcasts });
                 }
@@ -943,3 +978,35 @@ const MANIFEST: Manifest = Manifest {
 };
 
 nori_plugin_sdk::plugin!(NoriRj, MANIFEST, provider);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn home_cards_name_the_newest_episode() {
+        let entries = vec![
+            serde_json::json!({
+                "type": "show", "show_permlink": "Abo-Atash",
+                "show_title": "Abo Atash", "permlink": "Abo-Atash",
+            }),
+            serde_json::json!({
+                "type": "podcast", "show_permlink": "Abo-Atash",
+                "title": "Abo Atash 126", "created_at": "2024-01-05",
+            }),
+            serde_json::json!({
+                "type": "podcast", "show_permlink": "Abo-Atash",
+                "title": "Abo Atash 127", "created_at": "2024-07-29",
+            }),
+        ];
+        assert_eq!(newest_episode_name(&entries).as_deref(), Some("Abo Atash 127"));
+    }
+
+    #[test]
+    fn show_entries_alone_have_no_episode_name() {
+        let entries = vec![serde_json::json!({
+            "type": "show", "show_title": "Abo Atash", "permlink": "Abo-Atash",
+        })];
+        assert_eq!(newest_episode_name(&entries), None);
+    }
+}

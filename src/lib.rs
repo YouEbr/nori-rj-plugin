@@ -416,8 +416,15 @@ impl Provider for NoriRj {
         // enabled it. Enabling as soon as either field is present makes the
         // button order-independent; the real auth probe runs only when both are
         // filled (a wrong password still blocks).
+        // The add button enables as soon as a field is present (order-
+        // independent), but clicking it must still verify: require both fields
+        // and probe the account, so a half-filled or gibberish profile is
+        // rejected instead of silently added.
         if user.is_empty() || profile.password.is_empty() {
-            return Ok(profile);
+            return Err(Error {
+                kind: ErrorKind::Refused,
+                detail: "email and password are both required".into(),
+            });
         }
         let mut c = RjClient::new();
         // Probe the account so a wrong password blocks the add button. Only a

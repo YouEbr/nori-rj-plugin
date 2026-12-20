@@ -1,0 +1,103 @@
+{
+  "name": "Radio Javan",
+  "plugins": [
+    {
+      "id": "com.yousef.radio-javan",
+      "name": "Radio Javan",
+      "about": "Radio Javan music: browse, search, stream, like, follow, playlists, podcasts and downloads on a free account. No paywall.",
+      "source": "https://github.com/YouEbr/nori-rj-plugin",
+      "readme": "README.md",
+      "points": [
+        "provider"
+      ],
+      "imports": [
+        "http",
+        "log",
+        "parts",
+        "types"
+      ],
+      "net": [
+        "rj-deskcloud.com",
+        "play.radiojavan.com",
+        "*.rjmedia-content.app",
+        "*.mediacon-rj.app",
+        "*.rjassets.com"
+      ],
+      "category": "service",
+      "versions": [
+        {
+          "version": "0.1.0-rc.8",
+          "api": 10,
+          "released": "2026-12-20",
+          "url": "nori-rj-plugin-0.1.0-rc.8.noriplugin",
+          "sha256": "f3e4f79931b0f7059d81fbadcea0164ab21521b146c24e67f05175a0ae78e133",
+          "key": "eb998b8e1f07fac57c0083b52365ae1e7331aa356752db5806ca0dc85fde69ce",
+          "signature": "91bd68fe51194b23cd8d7ce14129e90a7a1b5b36aeae5e0769f11c937cc5a7bc4d45284de2db9020bc39c7b79ca8ca0adecdabbc399552c42955839c0f7dff0b"
+        },
+        {
+          "version": "0.1.0-rc.7",
+          "api": 10,
+          "released": "2026-12-20",
+          "url": "nori-rj-plugin-0.1.0-rc.7.noriplugin",
+          "sha256": "c733dd7051bb15e66d0d3d531cbf4be170332af86e148cb4e829c7a7ae82ac0b",
+          "key": "eb998b8e1f07fac57c0083b52365ae1e7331aa356752db5806ca0dc85fde69ce",
+          "signature": "a5cd01ebc1d8f0907c6ee7eb53716e9278e7bb6c4f3a90e58fe2b8e43b1e4a5168f2ffa1858338b4dc4219f84c7c11b9abbcdbd688f045721644a5307c504400"
+        },
+        {
+          "version": "0.1.0-rc.6",
+          "api": 10,
+          "released": "2026-12-19",
+          "url": "nori-rj-plugin-0.1.0-rc.6.noriplugin",
+          "sha256": "aaa0ad5f600e55ee4ff25df1e8e29ece0878accc2c4c15d206dae93602a88c6d",
+          "key": "eb998b8e1f07fac57c0083b52365ae1e7331aa356752db5806ca0dc85fde69ce",
+          "signature": "dd90f7a7f48f88fac79b5481a8a63d7820ce1d916b3c96d213bb49efa425d4ea06f6d7862d241bd73430f094b02de350daf87635acac06245c47dd951fdeeb06"
+        },
+        {
+          "version": "0.1.0-rc.5",
+          "api": 10,
+          "released": "2026-12-19",
+          "url": "nori-rj-plugin-0.1.0-rc.5.noriplugin",
+          "sha256": "9f697619d7c5ed7e8e5b5f176c834f7eb734564ccd5e09803981c5d96359dffc",
+          "key": "eb998b8e1f07fac57c0083b52365ae1e7331aa356752db5806ca0dc85fde69ce",
+          "signature": "06f4383e0db30695ea430b73dfb7c04e9e8453c61995a9c78cd412c8f0e99dd8c9ffa8550ca0c0eb80ff4b529eeb6845dba6273490d14b5862a9561093eac107"
+        },
+        {
+          "version": "0.1.0-rc.4",
+          "api": 10,
+          "released": "2026-12-19",
+          "url": "nori-rj-plugin-0.1.0-rc.4.noriplugin",
+          "sha256": "2ab369459a41df321031c7b5d24afe1f9563cd4be6716a3e703c77c13bbf0b60",
+          "key": "eb998b8e1f07fac57c0083b52365ae1e7331aa356752db5806ca0dc85fde69ce",
+          "signature": "dc6cf96cb4435826b7fadb3980c034dcab19dc5cc0749b9caccd4fe9dedc8440e44b7e4e4b7cf9023aec99b2ec60330a13e39131405c98b653da14948f28100a"
+        },
+        {
+          "version": "0.1.0-rc.3",
+          "api": 10,
+          "released": "2026-12-19",
+          "url": "nori-rj-plugin-0.1.0-rc.3.noriplugin",
+          "sha256": "8f1f5c36f6f634dd9ef652e8d621f0b75a592a792a141aa2d4ef60e43ebd4061",
+          "key": "eb998b8e1f07fac57c0083b52365ae1e7331aa356752db5806ca0dc85fde69ce",
+          "signature": "be811b09c04189d90afc1ab9ff7131109a9997d1d29985ea16d9d064b807b1a9418a28042e62f15833e48f6495366f277367869c11e43a5d331215741927ca0a"
+        },
+        {
+          "version": "0.1.0-rc.2",
+          "api": 10,
+          "released": "2026-12-19",
+          "url": "https://github.com/YouEbr/nori-rj-plugin/releases/download/v0.1.0-rc.2/nori-rj-plugin-0.1.0-rc.2.noriplugin",
+          "sha256": "a723b1378125a31494802e97319827b0cc53a8ce3794394305247d871c2adf14",
+          "key": "eb998b8e1f07fac57c0083b52365ae1e7331aa356752db5806ca0dc85fde69ce",
+          "signature": "bf0924ad4dbade9fa4ff5e46cebdc267ce3895e7e747a8cd1302483a8e6dd8fc730d62da25a96292f330d1b569cf7b264134d4d17d3b8167c647bb5e32a2fd0a"
+        },
+        {
+          "version": "0.1.0-rc.1",
+          "api": 10,
+          "released": "2026-12-19",
+          "url": "https://github.com/YouEbr/nori-rj-plugin/releases/download/v0.1.0-rc.1/nori-rj-plugin-0.1.0-rc.1.noriplugin",
+          "sha256": "efd565b381957f48372be2f0c8755080401929117bd61bf3ba0cbeb8f4a2af09",
+          "key": "eb998b8e1f07fac57c0083b52365ae1e7331aa356752db5806ca0dc85fde69ce",
+          "signature": "21706af962761f0ce1d8292c07dc9b18fab3366416c45be7b8ace2234cb931b445741607df8072a1945730291c3cec3aa5e2f1f45c272f9e7ea4755e08774908"
+        }
+      ]
+    }
+  ]
+}

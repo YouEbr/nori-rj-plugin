@@ -254,6 +254,14 @@ struct NoriRj {
     /// Resolved show episodes (raw JSON) by show permlink, for this
     /// instance's lifetime: opening a show twice must not work twice.
     shows: HashMap<String, Vec<Value>>,
+    /// Empty-credential add attempts, for the guest two-step confirmation.
+    empty_adds: u32,
+}
+
+/// Whether a credential value means "no account": empty, or the typed
+/// marker `guest`.
+fn guest_marker(s: &str) -> bool {
+    s.trim().is_empty() || s.trim().eq_ignore_ascii_case("guest")
 }
 
 impl NoriRj {
@@ -262,8 +270,12 @@ impl NoriRj {
         if self.client.is_some() && self.signed_in && !self.ended {
             return Ok(());
         }
-        if self.email.is_empty() {
-            return Err(Error { kind: ErrorKind::Unauthorized, detail: "no account".into() });
+        if guest_marker(&self.email) {
+            // Guest: no login; an anonymous session; account features stay off.
+            self.client = Some(RjClient::new());
+            self.signed_in = false;
+            self.ended = false;
+            return Ok(());
         }
         let mut c = RjClient::new();
         c.app_config()?;
@@ -419,10 +431,26 @@ impl Provider for NoriRj {
         // independent), but clicking it must still verify: require both fields
         // and probe the account, so a half-filled or gibberish profile is
         // rejected instead of silently added.
+        if user.eq_ignore_ascii_case("guest") {
+            // Typed marker: skip the account entirely.
+            return Ok(profile);
+        }
+        if user.is_empty() && profile.password.is_empty() {
+            // Two-step confirmation: the first empty tap asks, the second
+            // proceeds as a guest.
+            self.empty_adds += 1;
+            if self.empty_adds == 1 {
+                return Err(Error {
+                    kind: ErrorKind::Refused,
+                    detail: "leave the boxes empty and tap Add again to continue as a guest".into(),
+                });
+            }
+            return Ok(profile);
+        }
         if user.is_empty() || profile.password.is_empty() {
             return Err(Error {
                 kind: ErrorKind::Refused,
-                detail: "email and password are both required".into(),
+                detail: "fill both fields, or leave both empty to continue as a guest".into(),
             });
         }
         let mut c = RjClient::new();
@@ -447,7 +475,7 @@ impl Provider for NoriRj {
     }
 
     fn rules(&mut self, profile: provider::Profile, guest: bool) -> Option<provider::ProfileRules> {
-        let has_account = !guest && !profile.user.trim().is_empty();
+        let has_account = !guest && !guest_marker(&profile.user);
         Some(provider::ProfileRules {
             account: has_account && !self.ended,
             downloads: true,
@@ -477,6 +505,7 @@ impl Provider for NoriRj {
         self.client = None;
         self.signed_in = false;
         self.ended = false;
+        self.empty_adds = 0;
         self.streams.clear();
     }
 
@@ -1112,6 +1141,7 @@ mod tests {
             client: None,
             signed_in: false,
             ended: false,
+            empty_adds: 0,
             streams: HashMap::new(),
             shows: HashMap::from([(
                 "Abo-Atash".to_string(),

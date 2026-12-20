@@ -63,9 +63,7 @@ desktop — **Settings › Plugins › Get plugins › Install from file** and p
 Android — move the file to the device, then **Settings › Plugins › Get plugins ›
 Install from file**. A local file installs as **Unsigned**.
 
-**Signing.** The author's private signing key is kept outside this repository; only its
-public half appears in `index.json`. Every update must be signed with the key users first
-pinned.
+
 
 ## Tests
 

@@ -442,7 +442,7 @@ impl Provider for NoriRj {
             if self.empty_adds == 1 {
                 return Err(Error {
                     kind: ErrorKind::Refused,
-                    detail: "leave the boxes empty and tap Add again to continue as a guest".into(),
+                    detail: "Leave the boxes empty and tap Add again to continue as a guest".into(),
                 });
             }
             return Ok(profile);
@@ -450,7 +450,7 @@ impl Provider for NoriRj {
         if user.is_empty() || profile.password.is_empty() {
             return Err(Error {
                 kind: ErrorKind::Refused,
-                detail: "fill both fields, or leave both empty to continue as a guest".into(),
+                detail: "Fill both fields, or leave both empty to continue as a guest".into(),
             });
         }
         let mut c = RjClient::new();

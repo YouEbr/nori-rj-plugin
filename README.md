@@ -7,8 +7,10 @@ that adds browsing, search, playback, likes, follows, playlists, podcasts and do
 
 ## What it does
 
-- **Profile setup**: enter your RJ email and password; the plugin signs in and keeps the
-  session. A Navidrome/Subsonic profile on the same device is untouched.
+- **Profile setup**: enter your RJ email and password to sign in with an account; or leave
+  both fields empty (or type `guest`) to continue as a **guest** with no account — browsing,
+  search and playback still work, and likes are kept on the device. A Navidrome/Subsonic
+  profile on the same device is untouched.
 - **Browse and search**: trending, popular and featured songs, albums, and podcast shows on
   Home; full-text search across songs, albums, artists, playlists and podcasts, including
   podcast shows and their episodes.
@@ -88,9 +90,10 @@ one login session; the password is not committed).
 ## Attribution
 
 Behavior ported from [`xHossein/radiojavanapi`](https://github.com/xHossein/radiojavanapi)
-(MIT) and the companion `rj_download.py` downloader — the Python is not vendored; the
-protocol knowledge lives here so the plugin keeps working even if those repositories
-disappear.
+(MIT). A separate, independent downloader lives at
+[`YouEbr/rj-download`](https://github.com/YouEbr/rj-download) — its own public repository,
+not vendored here and not required by the plugin. The protocol knowledge lives in this
+plugin so it keeps working even if those repositories disappear.
 
 ## License
 

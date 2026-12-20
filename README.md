@@ -30,20 +30,11 @@ its episodes, newest first: playlist ids resolve through the `podcast` endpoint,
 are attributed to the **DJ** (`podcast_artist`), not the show. Playing a show plays its newest
 episode.
 
-## Permissions (minimal by design)
+## Permissions
 
-The manifest declares only what listening to music needs:
-
-| Declaration | Why |
-|---|---|
-| `net: rj-deskcloud.com` | The RJ API the plugin calls. |
-| `net: play.radiojavan.com` | Show pages and share links. |
-| `net: *.rjmedia-content.app`, `*.mediacon-rj.app` | Media hosts the provider hands back. |
-| `net: *.rjassets.com` | Cover art host. |
-| `category: Service`, `cache_mb: 8` | A music service with a small cache. |
-
-No location, contacts, camera. No analytics by default. Credentials stay on the device;
-the password is never written to logs.
+The plugin asks for only what listening to music needs: network access to the Radio Javan
+API and its media and cover hosts, and a small cache. No location, contacts or camera, and
+no analytics by default. Credentials stay on the device; the password is never logged.
 
 ## Build
 
@@ -72,10 +63,9 @@ desktop — **Settings › Plugins › Get plugins › Install from file** and p
 Android — move the file to the device, then **Settings › Plugins › Get plugins ›
 Install from file**. A local file installs as **Unsigned**.
 
-**Signing-key custody.** The author's private key lives outside this repository, at
-`D:\Code.u0\nori-rj-signing\key.hex` (a hex seed, never committed); the public half appears
-in `index.json`. Keep the key file safe and back it up yourself: every update of an installed
-plugin must be signed with the key its users first pinned.
+**Signing.** The author's private signing key is kept outside this repository; only its
+public half appears in `index.json`. Every update must be signed with the key users first
+pinned.
 
 ## Tests
 

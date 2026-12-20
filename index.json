@@ -4,7 +4,7 @@
     {
       "id": "com.yousef.radio-javan",
       "name": "Radio Javan",
-      "about": "Radio Javan music: browse, search, stream, like, follow, playlists, podcasts and downloads on a free account. No paywall.",
+      "about": "Radio Javan music: browse, search, stream, like, follow, playlists and podcasts on a free account, with download for offline listening. No ads, no paywall.",
       "source": "https://github.com/YouEbr/nori-rj-plugin",
       "readme": "README.md",
       "points": [

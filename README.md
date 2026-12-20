@@ -19,8 +19,8 @@ that adds browsing, search, playback, likes, follows, playlists, podcasts and do
 - **Account actions**: like/unlike songs, follow/unfollow artists and playlists, create and
   edit playlists, liked songs as the library, followed artists. Where Radio Javan's like
   endpoint refuses a change, favorites are kept on this device so the Favorites tab works.
-- **Downloads**: profile rules allow downloads; saved names are readable
-  (`160886-Sasy-Zakaria`), derived from the artist and title.
+- **Offline listening**: download songs, albums, playlists and podcasts to play offline;
+  nori stores the files on your device.
 
 ### Podcasts are playlists
 

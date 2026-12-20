@@ -401,11 +401,9 @@ impl Provider for NoriRj {
     }
 
     fn ready(&mut self, profile: provider::Profile) -> bool {
-        // Some clients re-validate the add button only when one field changes,
-        // so requiring BOTH fields here made the button order-dependent on
-        // Android. Treat "any credential present" as ready; the real auth probe
-        // runs in check()/open(), so a wrong password still blocks.
-        !profile.user.trim().is_empty() || !profile.password.is_empty()
+        // Enable the add button only when both credentials are present; the
+        // login itself is verified in check() before the profile is kept.
+        !profile.user.trim().is_empty() && !profile.password.is_empty()
     }
 
     fn check(&mut self, profile: provider::Profile) -> Result<provider::Profile, Error> {

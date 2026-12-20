@@ -400,10 +400,11 @@ impl Provider for NoriRj {
         })
     }
 
-    fn ready(&mut self, profile: provider::Profile) -> bool {
-        // Enable the add button only when both credentials are present; the
-        // login itself is verified in check() before the profile is kept.
-        !profile.user.trim().is_empty() && !profile.password.is_empty()
+    fn ready(&mut self, _profile: provider::Profile) -> bool {
+        // Match the desktop client: the add button stays clickable at all
+        // times, and check() verifies the credentials when it is pressed, so
+        // the button never greys out by field order on any client.
+        true
     }
 
     fn check(&mut self, profile: provider::Profile) -> Result<provider::Profile, Error> {
@@ -429,12 +430,18 @@ impl Provider for NoriRj {
         // clear auth rejection does: a transport or parse hiccup (which is what
         // greyed the button on Android) must not disable it — the real login
         // still runs on open().
+        // Fail loudly: any probe failure blocks the add. A clear rejection
+        // gets a plain, human message; anything else (network, timeout,
+        // server) is surfaced as-is rather than letting the add through.
         match c.app_config().and_then(|_| c.login(profile.user.trim(), &profile.password)) {
             Ok(_) => Ok(profile),
-            Err(e) if matches!(e.kind, ErrorKind::Unauthorized) => Err(e),
+            Err(e) if matches!(e.kind, ErrorKind::Unauthorized) => Err(Error {
+                kind: ErrorKind::Refused,
+                detail: "Incorrect email or password.".into(),
+            }),
             Err(e) => {
-                log::write(log::Level::Info, &format!("check: soft-fail {:?}, enabling add anyway", e.kind));
-                Ok(profile)
+                log::write(log::Level::Info, &format!("check: failed {:?}: {}", e.kind, e.detail));
+                Err(e)
             }
         }
     }

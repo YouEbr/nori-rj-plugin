@@ -33,6 +33,20 @@ pub fn enc(s: &str) -> String {
     out
 }
 
+/// A tiny range request confirming a media url serves audio, as `_url_alive`
+/// in `rj_download.py`: 200 or 206 means the file is there. Used to pick a
+/// live premium-wall candidate before handing it to the player.
+pub fn url_alive(url: &str) -> bool {
+    let req = Request {
+        method: Method::Get,
+        url: url.to_string(),
+        headers: vec![Header { name: "Range".into(), value: "bytes=0-7".into() }],
+        body: None,
+        timeout_ms: Some(15_000),
+    };
+    matches!(fetch(&req), Ok(r) if r.status == 200 || r.status == 206)
+}
+
 /// One RJ session: the cookie set by `app_config` and renewed by `login`.
 /// The host has no cookie jar, so `Set-Cookie` values are kept here and sent
 /// back as a `Cookie` header.

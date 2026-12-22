@@ -380,6 +380,22 @@ mod tests {
     }
 
     #[test]
+    fn a_premium_episode_falls_back_to_its_preview() {
+        // Premium episodes omit every link field; media_link must still
+        // answer so the provider can derive the full-quality file.
+        let v = json!({
+            "id": 5501,
+            "title": "Paradox 1",
+            "podcast_artist": "DJ Daavi",
+            "premium_only": true,
+            "preview_link": "https://host2.rjmedia-content.app/media/podcast/preview/5501-1d160e49181a052.mp3"
+        });
+        let (url, quality) = naming::media_link(&v).expect("preview fallback");
+        assert_eq!(quality, "preview");
+        assert!(url.ends_with("/preview/5501-1d160e49181a052.mp3"));
+    }
+
+    #[test]
     fn parses_an_album_detail() {
         let v = fixture("album_detail");
         let a = album(&v).expect("album");

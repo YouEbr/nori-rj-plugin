@@ -198,6 +198,26 @@ pub fn media_link(v: &Value) -> Option<(String, &'static str)> {
     None
 }
 
+/// Premium-wall candidates derived from a preview url, best first, as the
+/// bypass in `rj_download.py`: premium episodes carry no link fields, but the
+/// full quality tiers sit at the same path with only the folder swapped —
+/// `.../preview/5501-x.mp3` becomes `.../mp3-256/5501-x.mp3`,
+/// `.../aac-256/5501-x.m4a`, `.../aac-128/5501-x.m4a`. The file stem is kept;
+/// the extension follows the tier. Empty when the url is not a preview path.
+pub fn premium_candidates(preview: &str) -> Vec<(String, &'static str)> {
+    if !preview.contains("/preview/") {
+        return Vec::new();
+    }
+    let stem = preview.rsplit_once('.').map(|(base, _)| base).unwrap_or(preview);
+    [("mp3-256", ".mp3"), ("aac-256", ".m4a"), ("aac-128", ".m4a")]
+        .iter()
+        .map(|&(tier, ext)| {
+            let url = stem.replace("/preview/", &format!("/{tier}/"));
+            (format!("{url}{ext}"), tier)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,6 +270,21 @@ mod tests {
 
         let empty = serde_json::json!({});
         assert!(media_link(&empty).is_none());
+    }
+
+    #[test]
+    fn premium_candidates_derive_the_tier_paths() {
+        let preview = "https://host2.rjmedia-content.app/media/podcast/preview/5501-1d160e49181a052.mp3";
+        let candidates = premium_candidates(preview);
+        assert_eq!(candidates.len(), 3);
+        assert_eq!(candidates[0].0, "https://host2.rjmedia-content.app/media/podcast/mp3-256/5501-1d160e49181a052.mp3");
+        assert_eq!(candidates[0].1, "mp3-256");
+        assert_eq!(candidates[1].0, "https://host2.rjmedia-content.app/media/podcast/aac-256/5501-1d160e49181a052.m4a");
+        assert_eq!(candidates[1].1, "aac-256");
+        assert_eq!(candidates[2].0, "https://host2.rjmedia-content.app/media/podcast/aac-128/5501-1d160e49181a052.m4a");
+        assert_eq!(candidates[2].1, "aac-128");
+        // A song url carries no preview folder: nothing derives.
+        assert!(premium_candidates("https://host1.rjmedia-content.app/media/mp3/7301-abc.mp3").is_empty());
     }
 
     #[test]

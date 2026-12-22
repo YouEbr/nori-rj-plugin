@@ -400,6 +400,30 @@ fn created_at(v: &Value) -> &str {
     v.get("created_at").and_then(|s| s.as_str()).unwrap_or("")
 }
 
+/// The record's best stream url: `naming::media_link`, and for premium-wall
+/// episodes — whose API payload carries only a `preview_link` — the
+/// full-quality file derived from the preview path and confirmed alive (the
+/// bypass proven by `rj_download.py`). The preview itself stays the fallback
+/// when no derived file is alive.
+fn stream_url(v: &Value) -> Option<(String, &'static str)> {
+    stream_url_with(v, &api::url_alive)
+}
+
+/// `stream_url` with the aliveness check injected, so the selection logic is
+/// testable without a network round trip.
+fn stream_url_with(v: &Value, alive: &dyn Fn(&str) -> bool) -> Option<(String, &'static str)> {
+    let (url, quality) = naming::media_link(v)?;
+    if quality != "preview" {
+        return Some((url, quality));
+    }
+    for (candidate, candidate_quality) in naming::premium_candidates(&url) {
+        if alive(&candidate) {
+            return Some((candidate, candidate_quality));
+        }
+    }
+    Some((url, quality))
+}
+
 impl Provider for NoriRj {
     fn info(&mut self) -> Option<provider::ProviderInfo> {
         Some(provider::ProviderInfo {
@@ -635,7 +659,7 @@ impl Provider for NoriRj {
                 } else {
                     c.song(&numeric)?
                 };
-                if let Some((url, _)) = naming::media_link(&v) {
+                if let Some((url, _)) = stream_url(&v) {
                     self.streams.insert(id.clone(), url);
                 }
                 let record = if pod {
@@ -1050,7 +1074,7 @@ impl Provider for NoriRj {
         let numeric = naming::rj_id(&item).to_string();
         let mut c = self.anon();
         let v = if podcast { c.podcast(&numeric)? } else { c.song(&numeric)? };
-        let (url, _) = naming::media_link(&v).ok_or_else(|| Error {
+        let (url, _) = stream_url(&v).ok_or_else(|| Error {
             kind: ErrorKind::NotFound,
             detail: "no media link".into(),
         })?;
@@ -1129,6 +1153,50 @@ mod tests {
             "type": "show", "show_title": "Abo Atash", "permlink": "Abo-Atash",
         })];
         assert_eq!(newest_episode_name(&entries), None);
+    }
+
+    #[test]
+    fn premium_episodes_resolve_to_the_full_quality_file() {
+        // Paradox 1: a premium episode whose payload carries no link fields,
+        // only a preview.
+        let v = serde_json::json!({
+            "id": 5501,
+            "title": "Paradox 1",
+            "podcast_artist": "DJ Daavi",
+            "premium_only": true,
+            "preview_link": "https://host2.rjmedia-content.app/media/podcast/preview/5501-1d160e49181a052.mp3",
+        });
+        // The mp3-256 tier is alive: the derived url wins over the preview.
+        let (url, quality) =
+            stream_url_with(&v, &|u: &str| u.contains("/mp3-256/")).expect("a stream");
+        assert_eq!(quality, "mp3-256");
+        assert_eq!(url, "https://host2.rjmedia-content.app/media/podcast/mp3-256/5501-1d160e49181a052.mp3");
+        // No tier is alive: the preview itself stays the fallback.
+        let (url, quality) =
+            stream_url_with(&v, &|_: &str| false).expect("a stream");
+        assert_eq!(quality, "preview");
+        assert!(url.contains("/preview/"));
+    }
+
+    #[test]
+    fn records_with_link_fields_never_derive() {
+        // A free episode carries its own link fields: the preview path is
+        // irrelevant and no aliveness probe runs.
+        let v = serde_json::json!({
+            "id": 2859,
+            "title": "212 - Fermi Paradox",
+            "link": "https://host2.rjmedia-content.app/media/podcast/mp3-192/2859-abc.mp3",
+            "preview_link": "https://host2.rjmedia-content.app/media/podcast/preview/2859-abc.mp3",
+        });
+        let probes = std::cell::Cell::new(0usize);
+        let (url, quality) = stream_url_with(&v, &|_: &str| {
+            probes.set(probes.get() + 1);
+            false
+        })
+        .expect("a stream");
+        assert_eq!(quality, "mp3-256");
+        assert!(url.contains("/media/podcast/mp3-192/"));
+        assert_eq!(probes.get(), 0);
     }
 
     #[test]

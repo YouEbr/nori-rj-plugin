@@ -15,7 +15,8 @@ that adds browsing, search, playback, likes, follows, playlists, podcasts and do
   Home; full-text search across songs, albums, artists, playlists and podcasts, including
   podcast shows and their episodes.
 - **Playback**: streams resolve to the best available quality — `link` (mp3-256) first, then
-  `hq_link` (aac-256), then `lq_link` (aac-128).
+  `hq_link` (aac-256), then `lq_link` (aac-128). Premium episodes carry only a preview; the
+  plugin derives their full-quality file from the preview path and plays that.
 - **Account actions**: like/unlike songs, follow/unfollow artists and playlists, create and
   edit playlists, liked songs as the library, followed artists. Where Radio Javan's like
   endpoint refuses a change, favorites are kept on this device so the Favorites tab works.

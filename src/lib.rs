@@ -15,9 +15,7 @@ use std::collections::{HashMap, HashSet};
 use api::RjClient;
 use nori_plugin_sdk::log;
 use nori_plugin_sdk::provider;
-use nori_plugin_sdk::types::{
-    AlbumPage, ArtistPage, Error, ErrorKind, Found, PlaylistPage, Shelf,
-};
+use nori_plugin_sdk::types::{AlbumPage, ArtistPage, Error, ErrorKind, Found, PlaylistPage, Shelf};
 use nori_plugin_sdk::{Category, Manifest, Provider};
 use serde_json::Value;
 
@@ -96,8 +94,14 @@ fn search_artists(v: &Value) -> Vec<nori_plugin_sdk::types::Artist> {
         .map(|arr| {
             arr.iter()
                 .filter_map(|e| {
-                    let name = e.get("name").or_else(|| e.get("query")).and_then(|s| s.as_str())?;
-                    let photo = e.get("photo").or_else(|| e.get("thumbnail")).and_then(|s| s.as_str());
+                    let name = e
+                        .get("name")
+                        .or_else(|| e.get("query"))
+                        .and_then(|s| s.as_str())?;
+                    let photo = e
+                        .get("photo")
+                        .or_else(|| e.get("thumbnail"))
+                        .and_then(|s| s.as_str());
                     Some(wire::artist(name, photo, None))
                 })
                 .collect()
@@ -108,7 +112,8 @@ fn search_artists(v: &Value) -> Vec<nori_plugin_sdk::types::Artist> {
 /// The liked list answered as song records: everything in it IS liked, so
 /// each record is marked starred — the Favorites tab filters on that mark.
 fn liked_songs(liked: &[Value]) -> Vec<nori_plugin_sdk::types::Song> {
-    let mut songs: Vec<nori_plugin_sdk::types::Song> = liked.iter().filter_map(wire::song).collect();
+    let mut songs: Vec<nori_plugin_sdk::types::Song> =
+        liked.iter().filter_map(wire::song).collect();
     for s in &mut songs {
         s.starred = true;
     }
@@ -119,14 +124,20 @@ fn liked_songs(liked: &[Value]) -> Vec<nori_plugin_sdk::types::Song> {
 /// strings); a verification read after a star write.
 fn liked_contains(liked: &[Value], song_id: &str) -> bool {
     liked.iter().any(|e| match e.get("id") {
-        Some(v) => v.as_str() == Some(song_id) || v.as_i64().is_some_and(|n| n.to_string() == song_id),
+        Some(v) => {
+            v.as_str() == Some(song_id) || v.as_i64().is_some_and(|n| n.to_string() == song_id)
+        }
         None => false,
     })
 }
 
 /// Append `add` to `base` keeping uniqueness by song id and the cap, newest
 /// first; returns how many were added.
-fn append_unique(base: &mut Vec<nori_plugin_sdk::types::Song>, add: Vec<nori_plugin_sdk::types::Song>, cap: usize) -> usize {
+fn append_unique(
+    base: &mut Vec<nori_plugin_sdk::types::Song>,
+    add: Vec<nori_plugin_sdk::types::Song>,
+    cap: usize,
+) -> usize {
     let mut added = 0;
     for s in add {
         if base.len() >= cap {
@@ -181,7 +192,9 @@ fn collect_shows(
     seen: &mut HashSet<String>,
     out: &mut Vec<nori_plugin_sdk::types::Playlist>,
 ) {
-    let Some(arr) = entries.and_then(|a| a.as_array()) else { return };
+    let Some(arr) = entries.and_then(|a| a.as_array()) else {
+        return;
+    };
     for entry in arr {
         if let Some(show) = show_playlist(entry) {
             if seen.insert(show.id.clone()) {
@@ -200,8 +213,14 @@ fn album_key(a: &nori_plugin_sdk::types::Album) -> String {
 
 /// Songs from `extra`, appended after `songs` with duplicates dropped by id.
 /// The artist endpoint's mixes extend a search the query's artist answers.
-fn merge_songs(songs: &mut Vec<nori_plugin_sdk::types::Song>, seen: &mut HashSet<String>, extra: Option<&Value>) {
-    let Some(arr) = extra.and_then(|a| a.as_array()) else { return };
+fn merge_songs(
+    songs: &mut Vec<nori_plugin_sdk::types::Song>,
+    seen: &mut HashSet<String>,
+    extra: Option<&Value>,
+) {
+    let Some(arr) = extra.and_then(|a| a.as_array()) else {
+        return;
+    };
     for entry in arr {
         if let Some(song) = wire::song(entry) {
             if seen.insert(song.id.clone()) {
@@ -221,7 +240,10 @@ fn episode_permlinks(html: &str, permlink: &str) -> Vec<String> {
     let mut from = 0;
     while let Some(at) = html[from..].find(&needle) {
         let start = from + at + needle.len();
-        let digits = html[start..].chars().take_while(|c| c.is_ascii_digit()).count();
+        let digits = html[start..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .count();
         if digits > 0 {
             let tail: String = html[start..start + digits].to_string();
             let full = format!("{permlink}-{tail}");
@@ -338,7 +360,10 @@ impl NoriRj {
                                 .and_then(|s| s.as_str())
                                 .is_some_and(|s| s == permlink);
                         if let Some(per) = entry.get("permlink").and_then(|s| s.as_str()) {
-                            if same_show && !permlinks.iter().any(|p| p == per) && permlinks.len() < 30 {
+                            if same_show
+                                && !permlinks.iter().any(|p| p == per)
+                                && permlinks.len() < 30
+                            {
                                 permlinks.push(per.to_string());
                             }
                         }
@@ -348,7 +373,9 @@ impl NoriRj {
                     // The show page sits behind a Cloudflare challenge plain
                     // HTTP clients never pass: fallback only.
                     let html = c
-                        .get_url(&format!("https://play.radiojavan.com/podcast/show/{permlink}"))
+                        .get_url(&format!(
+                            "https://play.radiojavan.com/podcast/show/{permlink}"
+                        ))
                         .unwrap_or_default();
                     permlinks.extend(episode_permlinks(&html, permlink));
                 }
@@ -370,22 +397,6 @@ impl NoriRj {
         }
         (resolved, show_entry)
     }
-}
-
-/// Names under a search key: entries are strings or `{name}` records.
-fn names_of(v: &Value, key: &str) -> Vec<String> {
-    v.get(key)
-        .and_then(|a| a.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|e| {
-                    e.as_str()
-                        .map(|s| s.to_string())
-                        .or_else(|| e.get("name").and_then(|n| n.as_str()).map(|s| s.to_string()))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 fn songs_of(items: Option<&Value>) -> Vec<nori_plugin_sdk::types::Song> {
@@ -428,8 +439,14 @@ impl Provider for NoriRj {
     fn info(&mut self) -> Option<provider::ProviderInfo> {
         Some(provider::ProviderInfo {
             fields: vec![
-                provider::FieldSpec { field: provider::Field::User, advanced: false },
-                provider::FieldSpec { field: provider::Field::Password, advanced: false },
+                provider::FieldSpec {
+                    field: provider::Field::User,
+                    advanced: false,
+                },
+                provider::FieldSpec {
+                    field: provider::Field::Password,
+                    advanced: false,
+                },
             ],
             sign_in: Vec::new(),
             identities: None,
@@ -445,7 +462,14 @@ impl Provider for NoriRj {
 
     fn check(&mut self, profile: provider::Profile) -> Result<provider::Profile, Error> {
         let user = profile.user.trim();
-        log::write(log::Level::Info, &format!("check: user={} password_len={}", user, profile.password.len()));
+        log::write(
+            log::Level::Info,
+            &format!(
+                "check: user={} password_len={}",
+                user,
+                profile.password.len()
+            ),
+        );
         // Nori re-validates the add button when the identity field changes, so
         // filling email-then-password left it greyed while password-then-email
         // enabled it. Enabling as soon as either field is present makes the
@@ -485,14 +509,20 @@ impl Provider for NoriRj {
         // Fail loudly: any probe failure blocks the add. A clear rejection
         // gets a plain, human message; anything else (network, timeout,
         // server) is surfaced as-is rather than letting the add through.
-        match c.app_config().and_then(|_| c.login(profile.user.trim(), &profile.password)) {
+        match c
+            .app_config()
+            .and_then(|_| c.login(profile.user.trim(), &profile.password))
+        {
             Ok(_) => Ok(profile),
             Err(e) if matches!(e.kind, ErrorKind::Unauthorized) => Err(Error {
                 kind: ErrorKind::Refused,
                 detail: "Incorrect email or password.".into(),
             }),
             Err(e) => {
-                log::write(log::Level::Info, &format!("check: failed {:?}: {}", e.kind, e.detail));
+                log::write(
+                    log::Level::Info,
+                    &format!("check: failed {:?}: {}", e.kind, e.detail),
+                );
                 Err(e)
             }
         }
@@ -541,7 +571,11 @@ impl Provider for NoriRj {
                 // Up to ten browse pages per shelf (200 items): the website's
                 // expanded lists run far past the first page; ten pages keep
                 // home close to them without walking every page.
-                for (title, kind) in [("Trending", "trending"), ("Popular", "popular"), ("Featured", "featured")] {
+                for (title, kind) in [
+                    ("Trending", "trending"),
+                    ("Popular", "popular"),
+                    ("Featured", "featured"),
+                ] {
                     let items = browse_pages(&mut c, "mp3s", kind, 10);
                     let mut seen: HashSet<String> = HashSet::new();
                     let mut songs: Vec<nori_plugin_sdk::types::Song> = items
@@ -551,7 +585,13 @@ impl Provider for NoriRj {
                         .collect();
                     songs.truncate(200);
                     if !songs.is_empty() {
-                        shelves.push(Shelf { title: title.to_string(), songs, albums: Vec::new(), artists: Vec::new(), playlists: Vec::new() });
+                        shelves.push(Shelf {
+                            title: title.to_string(),
+                            songs,
+                            albums: Vec::new(),
+                            artists: Vec::new(),
+                            playlists: Vec::new(),
+                        });
                     }
                 }
                 // Albums shelf: one record per album name+artist (track ids
@@ -565,7 +605,13 @@ impl Provider for NoriRj {
                     .take(200)
                     .collect();
                 if !albums.is_empty() {
-                    shelves.push(Shelf { title: "Albums".to_string(), songs: Vec::new(), albums, artists: Vec::new(), playlists: Vec::new() });
+                    shelves.push(Shelf {
+                        title: "Albums".to_string(),
+                        songs: Vec::new(),
+                        albums,
+                        artists: Vec::new(),
+                        playlists: Vec::new(),
+                    });
                 }
                 // Podcasts shelf: shows as playlists (see the module docs).
                 // RJ lists far more shows than one browse kind carries: the
@@ -588,14 +634,21 @@ impl Provider for NoriRj {
                     }
                 }
                 let mut podcasts: Vec<(String, nori_plugin_sdk::types::Playlist)> = Vec::new();
-                for (perm, entries) in by_show {
-                    let Some(mut show) = show_playlist(&entries[0]) else { continue };
+                for (_perm, entries) in by_show {
+                    let Some(mut show) = show_playlist(&entries[0]) else {
+                        continue;
+                    };
                     if let Some(name) = newest_episode_name(&entries) {
                         show.name = name;
                     }
                     if seen_shows.insert(show.id.clone()) {
                         // ISO dates sort lexicographically.
-                        let at = entries.iter().map(created_at).max().unwrap_or("").to_string();
+                        let at = entries
+                            .iter()
+                            .map(created_at)
+                            .max()
+                            .unwrap_or("")
+                            .to_string();
                         podcasts.push((at, show));
                     }
                 }
@@ -603,7 +656,13 @@ impl Provider for NoriRj {
                 let podcasts: Vec<nori_plugin_sdk::types::Playlist> =
                     podcasts.into_iter().map(|(_, p)| p).take(200).collect();
                 if !podcasts.is_empty() {
-                    shelves.push(Shelf { title: "Podcasts".to_string(), songs: Vec::new(), albums: Vec::new(), artists: Vec::new(), playlists: podcasts });
+                    shelves.push(Shelf {
+                        title: "Podcasts".to_string(),
+                        songs: Vec::new(),
+                        albums: Vec::new(),
+                        artists: Vec::new(),
+                        playlists: podcasts,
+                    });
                 }
                 Ok(provider::Page::Feed(shelves))
             }
@@ -646,7 +705,12 @@ impl Provider for NoriRj {
                     .map(|arr| arr.iter().filter_map(wire::playlist).collect())
                     .unwrap_or_default();
                 playlists.extend(shows);
-                Ok(provider::Page::Found(Found { songs, albums, artists, playlists }))
+                Ok(provider::Page::Found(Found {
+                    songs,
+                    albums,
+                    artists,
+                    playlists,
+                }))
             }
             provider::Request::Song(id) => {
                 let mut c = self.anon();
@@ -685,8 +749,13 @@ impl Provider for NoriRj {
                     let songs: Vec<nori_plugin_sdk::types::Song> =
                         resolved.iter().filter_map(wire::episode).collect();
                     let (cover, owner) = episode_artwork(&resolved);
-                    let name = show_entry.as_ref()
-                        .and_then(|e| e.get("show_title").or_else(|| e.get("title")).and_then(|t| t.as_str()))
+                    let name = show_entry
+                        .as_ref()
+                        .and_then(|e| {
+                            e.get("show_title")
+                                .or_else(|| e.get("title"))
+                                .and_then(|t| t.as_str())
+                        })
                         .map(naming::cap)
                         .unwrap_or_else(|| naming::cap(&permlink.replace('-', " ")));
                     let artist = naming::pretty_artist(&owner.unwrap_or_default());
@@ -694,9 +763,14 @@ impl Provider for NoriRj {
                         id: id.to_string(),
                         name,
                         artist: artist.clone(),
-                        artist_id: if artist.is_empty() { None } else { Some(artist) },
+                        artist_id: if artist.is_empty() {
+                            None
+                        } else {
+                            Some(artist)
+                        },
                         cover: cover.or_else(|| {
-                            show_entry.as_ref()
+                            show_entry
+                                .as_ref()
                                 .and_then(|e| e.get("photo").and_then(|p| p.as_str()))
                                 .map(|s| s.to_string())
                         }),
@@ -731,7 +805,10 @@ impl Provider for NoriRj {
                     None => match wire::album(&v) {
                         Some(mut album) => {
                             album.id = id;
-                            Ok(provider::Page::Album(AlbumPage { album, songs: vec![] }))
+                            Ok(provider::Page::Album(AlbumPage {
+                                album,
+                                songs: vec![],
+                            }))
                         }
                         None => Ok(provider::Page::None),
                     },
@@ -740,7 +817,10 @@ impl Provider for NoriRj {
             provider::Request::Artist(name) => {
                 let mut c = self.anon();
                 let v = c.artist(&name)?;
-                let photo = v.get("photo").and_then(|p| p.as_str()).map(|s| s.to_string());
+                let photo = v
+                    .get("photo")
+                    .and_then(|p| p.as_str())
+                    .map(|s| s.to_string());
                 // The artist's album list is song-shaped; keep one record per album.
                 let mut seen: HashSet<String> = HashSet::new();
                 let albums: Vec<nori_plugin_sdk::types::Album> = v
@@ -761,7 +841,11 @@ impl Provider for NoriRj {
                     .map(|arr| arr.iter().filter_map(wire::song).collect())
                     .unwrap_or_default();
                 let artist = wire::artist(&name, photo.as_deref(), Some(albums.len() as u32));
-                Ok(provider::Page::Artist(ArtistPage { artist, albums, top_songs }))
+                Ok(provider::Page::Artist(ArtistPage {
+                    artist,
+                    albums,
+                    top_songs,
+                }))
             }
             provider::Request::ArtistAbout(_) => Ok(provider::Page::None),
             provider::Request::Playlists => {
@@ -801,7 +885,7 @@ impl Provider for NoriRj {
                 let mut c = self.anon();
                 // Walk whole browse pages from the offset's page, up to ten:
                 // items live across page boundaries, so one page loses them.
-                let start = (offset / 20) as u32 + 1;
+                let start = (offset / 20) + 1;
                 let mut seen: HashSet<String> = HashSet::new();
                 let mut albums: Vec<nori_plugin_sdk::types::Album> = Vec::new();
                 for page in start..start + 10 {
@@ -839,25 +923,30 @@ impl Provider for NoriRj {
                     let mut c = self.anon();
                     log::write(
                         log::Level::Info,
-                        &format!("show {permlink}: {} episode(s) in {}ms", resolved.len(), started.elapsed().as_millis()),
+                        &format!(
+                            "show {permlink}: {} episode(s) in {}ms",
+                            resolved.len(),
+                            started.elapsed().as_millis()
+                        ),
                     );
                     let mut songs: Vec<nori_plugin_sdk::types::Song> =
                         resolved.iter().filter_map(wire::episode).collect();
                     // The search's own show entry carries the real title,
                     // owner and artwork; the synthetic record only as fallback.
-                    let mut playlist = show_entry
-                        .as_ref()
-                        .and_then(|e| show_playlist(e))
-                        .unwrap_or_else(|| nori_plugin_sdk::types::Playlist {
-                            id: format!("{SHOW_PREFIX}{permlink}"),
-                            name: naming::cap(&permlink.replace('-', " ")),
-                            comment: None,
-                            owner: None,
-                            song_count: None,
-                            duration: 0,
-                            cover: None,
-                            starred: None,
-                        });
+                    let mut playlist =
+                        show_entry
+                            .as_ref()
+                            .and_then(show_playlist)
+                            .unwrap_or_else(|| nori_plugin_sdk::types::Playlist {
+                                id: format!("{SHOW_PREFIX}{permlink}"),
+                                name: naming::cap(&permlink.replace('-', " ")),
+                                comment: None,
+                                owner: None,
+                                song_count: None,
+                                duration: 0,
+                                cover: None,
+                                starred: None,
+                            });
                     playlist.id = id.to_string();
                     if playlist.cover.is_none() || playlist.owner.is_none() {
                         let (cover, owner) = episode_artwork(&resolved);
@@ -874,7 +963,10 @@ impl Provider for NoriRj {
                     // partial answer as it arrives, so the page never waits
                     // on the whole history.
                     use nori_plugin_sdk::parts;
-                    parts::show_playlist(&PlaylistPage { playlist: playlist.clone(), songs: songs.clone() });
+                    parts::show_playlist(&PlaylistPage {
+                        playlist: playlist.clone(),
+                        songs: songs.clone(),
+                    });
                     if let Some(lowest) = songs
                         .iter()
                         .filter_map(|s| naming::rj_id(&s.id).parse::<u64>().ok())
@@ -888,7 +980,9 @@ impl Provider for NoriRj {
                             if candidate == 0 {
                                 break;
                             }
-                            let Ok(v) = c.podcast(&candidate.to_string()) else { continue };
+                            let Ok(v) = c.podcast(&candidate.to_string()) else {
+                                continue;
+                            };
                             let single = match v {
                                 Value::Array(mut a) => a.drain(..).next().unwrap_or(Value::Null),
                                 other => other,
@@ -900,11 +994,16 @@ impl Provider for NoriRj {
                             if !same_show {
                                 continue;
                             }
-                            let Some(song) = wire::episode(&single) else { continue };
+                            let Some(song) = wire::episode(&single) else {
+                                continue;
+                            };
                             if append_unique(&mut songs, vec![song], 60) == 0 {
                                 continue;
                             }
-                            parts::show_playlist(&PlaylistPage { playlist: playlist.clone(), songs: songs.clone() });
+                            parts::show_playlist(&PlaylistPage {
+                                playlist: playlist.clone(),
+                                songs: songs.clone(),
+                            });
                         }
                     }
                     playlist.song_count = Some(songs.len() as u32);
@@ -1058,9 +1157,18 @@ impl Provider for NoriRj {
         }
     }
 
-    fn source(&mut self, id: String, _: Option<u32>, _: provider::StreamUse) -> Result<provider::StreamSource, Error> {
+    fn source(
+        &mut self,
+        id: String,
+        _: Option<u32>,
+        _: provider::StreamUse,
+    ) -> Result<provider::StreamSource, Error> {
         if let Some(url) = self.streams.get(&id) {
-            return Ok(provider::StreamSource { url: url.clone(), length: None, part: None });
+            return Ok(provider::StreamSource {
+                url: url.clone(),
+                length: None,
+                part: None,
+            });
         }
         // Episodes answer at their own endpoint: song and podcast ids
         // collide numerically (see `naming::POD_PREFIX`).
@@ -1073,13 +1181,21 @@ impl Provider for NoriRj {
         // Record ids are composite; the RJ endpoints want the numeric id.
         let numeric = naming::rj_id(&item).to_string();
         let mut c = self.anon();
-        let v = if podcast { c.podcast(&numeric)? } else { c.song(&numeric)? };
+        let v = if podcast {
+            c.podcast(&numeric)?
+        } else {
+            c.song(&numeric)?
+        };
         let (url, _) = stream_url(&v).ok_or_else(|| Error {
             kind: ErrorKind::NotFound,
             detail: "no media link".into(),
         })?;
         self.streams.insert(id, url.clone());
-        Ok(provider::StreamSource { url, length: None, part: None })
+        Ok(provider::StreamSource {
+            url,
+            length: None,
+            part: None,
+        })
     }
 
     /// The stream refused its last URL: resolve anew next time.
@@ -1120,7 +1236,11 @@ impl Provider for NoriRj {
 
     fn account_picture(&mut self) -> Option<String> {
         let c = self.client.as_mut()?;
-        c.own_profile().ok()?.get("photo").and_then(|p| p.as_str()).map(|s| s.to_string())
+        c.own_profile()
+            .ok()?
+            .get("photo")
+            .and_then(|p| p.as_str())
+            .map(|s| s.to_string())
     }
 }
 
@@ -1144,7 +1264,10 @@ mod tests {
                 "title": "Abo Atash 127", "created_at": "2024-07-29",
             }),
         ];
-        assert_eq!(newest_episode_name(&entries).as_deref(), Some("Abo Atash 127"));
+        assert_eq!(
+            newest_episode_name(&entries).as_deref(),
+            Some("Abo Atash 127")
+        );
     }
 
     #[test]
@@ -1170,10 +1293,12 @@ mod tests {
         let (url, quality) =
             stream_url_with(&v, &|u: &str| u.contains("/mp3-256/")).expect("a stream");
         assert_eq!(quality, "mp3-256");
-        assert_eq!(url, "https://host2.rjmedia-content.app/media/podcast/mp3-256/5501-1d160e49181a052.mp3");
+        assert_eq!(
+            url,
+            "https://host2.rjmedia-content.app/media/podcast/mp3-256/5501-1d160e49181a052.mp3"
+        );
         // No tier is alive: the preview itself stays the fallback.
-        let (url, quality) =
-            stream_url_with(&v, &|_: &str| false).expect("a stream");
+        let (url, quality) = stream_url_with(&v, &|_: &str| false).expect("a stream");
         assert_eq!(quality, "preview");
         assert!(url.contains("/preview/"));
     }
@@ -1232,11 +1357,10 @@ mod tests {
                 assert_eq!(page.album.id, "show-Abo-Atash");
                 assert_eq!(page.album.song_count, 2);
                 assert_eq!(page.songs.len(), 2);
-                assert!(
-                    page.songs
-                        .iter()
-                        .all(|s| s.album_id.as_deref() == Some("show-Abo-Atash"))
-                );
+                assert!(page
+                    .songs
+                    .iter()
+                    .all(|s| s.album_id.as_deref() == Some("show-Abo-Atash")));
             }
             Ok(other) => panic!("expected a show album page, got {other:?}"),
             Err(e) => panic!("read failed: {e:?}"),
@@ -1283,8 +1407,14 @@ mod tests {
         let artists = search_artists(&v);
         assert_eq!(artists.len(), 1);
         assert_eq!(artists[0].name, "DJ Taba");
-        assert_eq!(artists[0].cover.as_deref(), Some("https://assets.rjassets.com/dj-taba.jpg"));
-        assert_eq!(artists[0].image_url.as_deref(), Some("https://assets.rjassets.com/dj-taba.jpg"));
+        assert_eq!(
+            artists[0].cover.as_deref(),
+            Some("https://assets.rjassets.com/dj-taba.jpg")
+        );
+        assert_eq!(
+            artists[0].image_url.as_deref(),
+            Some("https://assets.rjassets.com/dj-taba.jpg")
+        );
     }
 
     #[test]
@@ -1352,7 +1482,10 @@ mod tests {
     fn permlinks_come_off_the_show_page() {
         let html = r#"{"a":"\/podcast\/abo-atash-127","b":"/podcast/abo-atash-126","c":"/podcast/abo-atash-127","d":"/podcast/abo-atash-abc"}"#;
         let permlinks = episode_permlinks(html, "abo-atash");
-        assert_eq!(permlinks, vec!["abo-atash-127".to_string(), "abo-atash-126".to_string()]);
+        assert_eq!(
+            permlinks,
+            vec!["abo-atash-127".to_string(), "abo-atash-126".to_string()]
+        );
     }
 
     #[test]
@@ -1379,7 +1512,8 @@ mod tests {
     fn artist_songs_merge_without_duplicates() {
         let mut songs: Vec<nori_plugin_sdk::types::Song> = Vec::new();
         let mut seen = HashSet::new();
-        let existing = wire::song(&serde_json::json!({ "id": 100, "song": "First", "artist": "A" })).unwrap();
+        let existing =
+            wire::song(&serde_json::json!({ "id": 100, "song": "First", "artist": "A" })).unwrap();
         songs.push(existing.clone());
         seen.insert(existing.id.clone());
         let extra = serde_json::json!([

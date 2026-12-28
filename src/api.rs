@@ -40,7 +40,10 @@ pub fn url_alive(url: &str) -> bool {
     let req = Request {
         method: Method::Get,
         url: url.to_string(),
-        headers: vec![Header { name: "Range".into(), value: "bytes=0-7".into() }],
+        headers: vec![Header {
+            name: "Range".into(),
+            value: "bytes=0-7".into(),
+        }],
         body: None,
         timeout_ms: Some(15_000),
     };
@@ -67,17 +70,38 @@ impl RjClient {
 
     fn base_headers(&self) -> Vec<Header> {
         let mut h = vec![
-            Header { name: "Accept".into(), value: "application/json, text/plain, */*".into() },
-            Header { name: "Accept-Language".into(), value: "en-US".into() },
-            Header { name: "x-rj-user-agent".into(), value: RJ_USER_AGENT.into() },
-            Header { name: "User-Agent".into(), value: USER_AGENT.into() },
+            Header {
+                name: "Accept".into(),
+                value: "application/json, text/plain, */*".into(),
+            },
+            Header {
+                name: "Accept-Language".into(),
+                value: "en-US".into(),
+            },
+            Header {
+                name: "x-rj-user-agent".into(),
+                value: RJ_USER_AGENT.into(),
+            },
+            Header {
+                name: "User-Agent".into(),
+                value: USER_AGENT.into(),
+            },
             // The web app's static client key and proxy marker, seen on its
             // own authenticated requests; harmless on the public ones.
-            Header { name: "x-api-key".into(), value: API_KEY.into() },
-            Header { name: "x-rj-proxy-client".into(), value: "client".into() },
+            Header {
+                name: "x-api-key".into(),
+                value: API_KEY.into(),
+            },
+            Header {
+                name: "x-rj-proxy-client".into(),
+                value: "client".into(),
+            },
         ];
         if let Some(c) = &self.cookie {
-            h.push(Header { name: "Cookie".into(), value: c.clone() });
+            h.push(Header {
+                name: "Cookie".into(),
+                value: c.clone(),
+            });
         }
         h
     }
@@ -135,22 +159,40 @@ impl RjClient {
         // RJ parses JSON bodies only when told so: without Content-Type the
         // login endpoint answers success:false even with valid credentials.
         if body.is_some() {
-            headers.push(Header { name: "Content-Type".into(), value: "application/json".into() });
+            headers.push(Header {
+                name: "Content-Type".into(),
+                value: "application/json".into(),
+            });
         }
-        self.send(method, url, headers, body.map(|b| serde_json::to_vec(&b).unwrap_or_default()), need_login)
+        self.send(
+            method,
+            url,
+            headers,
+            body.map(|b| serde_json::to_vec(&b).unwrap_or_default()),
+            need_login,
+        )
     }
 
     /// One form-urlencoded POST: the web app logs in with `login_email` and
     /// `login_password` as form fields; its JSON body answers 500 there.
     fn login_form(&mut self, email: &str, password: &str) -> Result<Value, Error> {
         let mut headers = self.base_headers();
-        headers.push(Header { name: "Content-Type".into(), value: "application/x-www-form-urlencoded".into() });
+        headers.push(Header {
+            name: "Content-Type".into(),
+            value: "application/x-www-form-urlencoded".into(),
+        });
         let body = format!(
             "login_email={}&login_password={}",
             enc(email),
             enc(password),
         );
-        self.send(Method::Post, String::from(BASE) + "login", headers, Some(body.into_bytes()), false)
+        self.send(
+            Method::Post,
+            String::from(BASE) + "login",
+            headers,
+            Some(body.into_bytes()),
+            false,
+        )
     }
 
     /// Sends one prepared request and reads its answer.
@@ -171,22 +213,36 @@ impl RjClient {
             timeout_ms: Some(30_000),
         };
         let resp = fetch(&req)?;
-        log::write(log::Level::Info, &format!("RJ {method:?} {logged} -> HTTP {}", resp.status));
+        log::write(
+            log::Level::Info,
+            &format!("RJ {method:?} {logged} -> HTTP {}", resp.status),
+        );
         if resp.body.len() < 300 {
-            log::write(log::Level::Info, &format!("RJ {logged} body: {}", String::from_utf8_lossy(&resp.body)));
+            log::write(
+                log::Level::Info,
+                &format!("RJ {logged} body: {}", String::from_utf8_lossy(&resp.body)),
+            );
         }
         self.take_cookies(&resp.headers);
         if resp.status == 401 || resp.status == 403 {
-            return Err(Error { kind: ErrorKind::Unauthorized, detail: format!("HTTP {}", resp.status) });
+            return Err(Error {
+                kind: ErrorKind::Unauthorized,
+                detail: format!("HTTP {}", resp.status),
+            });
         }
         let parsed: Value = if resp.body.is_empty() {
             Value::Null
         } else {
-            serde_json::from_slice(&resp.body)
-                .map_err(|_| Error { kind: ErrorKind::Parse, detail: "invalid JSON".into() })?
+            serde_json::from_slice(&resp.body).map_err(|_| Error {
+                kind: ErrorKind::Parse,
+                detail: "invalid JSON".into(),
+            })?
         };
         if need_login && matches!(&parsed, Value::Object(o) if o.is_empty()) {
-            return Err(Error { kind: ErrorKind::Unauthorized, detail: "session expired".into() });
+            return Err(Error {
+                kind: ErrorKind::Unauthorized,
+                detail: "session expired".into(),
+            });
         }
         if let Value::Object(o) = &parsed {
             if o.get("success").and_then(|s| s.as_bool()) == Some(false) {
@@ -196,7 +252,10 @@ impl RjClient {
                 } else {
                     ErrorKind::Refused
                 };
-                return Err(Error { kind, detail: msg.to_string() });
+                return Err(Error {
+                    kind,
+                    detail: msg.to_string(),
+                });
             }
         }
         Ok(parsed)
@@ -213,12 +272,16 @@ impl RjClient {
         let v = self.login_form(email, password)?;
         match v.get("success").and_then(|s| s.as_bool()) {
             Some(true) => Ok(()),
-            _ => Err(Error { kind: ErrorKind::Unauthorized, detail: "login rejected".into() }),
+            _ => Err(Error {
+                kind: ErrorKind::Unauthorized,
+                detail: "login rejected".into(),
+            }),
         }
     }
 
     pub fn logout(&mut self) -> Result<(), Error> {
-        self.call(Method::Post, "logout", &[], None, true).map(|_| ())
+        self.call(Method::Post, "logout", &[], None, true)
+            .map(|_| ())
     }
 
     /// A plain GET of an absolute url (site pages, not API endpoints), as
@@ -233,9 +296,15 @@ impl RjClient {
             timeout_ms: Some(30_000),
         };
         let resp = fetch(&req)?;
-        log::write(log::Level::Info, &format!("RJ get {url} -> HTTP {}", resp.status));
+        log::write(
+            log::Level::Info,
+            &format!("RJ get {url} -> HTTP {}", resp.status),
+        );
         if resp.status != 200 {
-            return Err(Error { kind: ErrorKind::Network, detail: format!("HTTP {}", resp.status) });
+            return Err(Error {
+                kind: ErrorKind::Network,
+                detail: format!("HTTP {}", resp.status),
+            });
         }
         Ok(String::from_utf8_lossy(&resp.body).to_string())
     }
@@ -247,7 +316,13 @@ impl RjClient {
 
     /// An artist by name or slug.
     pub fn artist(&mut self, query: &str) -> Result<Value, Error> {
-        self.call(Method::Get, "artist", &[("query".into(), query.into())], None, false)
+        self.call(
+            Method::Get,
+            "artist",
+            &[("query".into(), query.into())],
+            None,
+            false,
+        )
     }
 
     /// A browse page: endpoint `mp3s`/`videos`/`podcasts`, kinds trending,
@@ -256,7 +331,10 @@ impl RjClient {
         let v = self.call(
             Method::Get,
             endpoint,
-            &[("type".into(), kind.into()), ("page".into(), page.to_string())],
+            &[
+                ("type".into(), kind.into()),
+                ("page".into(), page.to_string()),
+            ],
             None,
             false,
         )?;
@@ -267,17 +345,35 @@ impl RjClient {
     }
 
     pub fn search(&mut self, query: &str) -> Result<Value, Error> {
-        self.call(Method::Get, "search", &[("query".into(), query.into())], None, false)
+        self.call(
+            Method::Get,
+            "search",
+            &[("query".into(), query.into())],
+            None,
+            false,
+        )
     }
 
     /// A podcast episode by id.
     pub fn podcast(&mut self, id: &str) -> Result<Value, Error> {
-        self.call(Method::Get, "podcast", &[("id".into(), id.into())], None, false)
+        self.call(
+            Method::Get,
+            "podcast",
+            &[("id".into(), id.into())],
+            None,
+            false,
+        )
     }
 
     /// A playlist with its items (`item` values feed item removal).
     pub fn playlist(&mut self, id: &str) -> Result<Value, Error> {
-        self.call(Method::Get, "mp3_playlist_with_items", &[("id".into(), id.into())], None, false)
+        self.call(
+            Method::Get,
+            "mp3_playlist_with_items",
+            &[("id".into(), id.into())],
+            None,
+            false,
+        )
     }
 
     /// The account's liked songs.
@@ -305,7 +401,11 @@ impl RjClient {
     /// ships predates it and unsets rather than sets. `kind` is "mp3" or
     /// "podcast".
     pub fn vote_set(&mut self, id: &str, kind: &str, on: bool) -> Result<Value, Error> {
-        let endpoint = if kind == "podcast" { "podcast_vote" } else { "mp3_vote" };
+        let endpoint = if kind == "podcast" {
+            "podcast_vote"
+        } else {
+            "mp3_vote"
+        };
         let mut query: Vec<(String, String)> = vec![
             ("id".into(), id.into()),
             ("type".into(), kind.into()),
@@ -318,22 +418,48 @@ impl RjClient {
     }
 
     pub fn follow_artist(&mut self, name: &str, on: bool) -> Result<(), Error> {
-        let endpoint = if on { "artist_follow" } else { "artist_unfollow" };
-        self.call(Method::Get, endpoint, &[("artist".into(), name.into())], None, true)
-            .map(|_| ())
+        let endpoint = if on {
+            "artist_follow"
+        } else {
+            "artist_unfollow"
+        };
+        self.call(
+            Method::Get,
+            endpoint,
+            &[("artist".into(), name.into())],
+            None,
+            true,
+        )
+        .map(|_| ())
     }
 
     #[allow(dead_code)]
     pub fn follow_user(&mut self, username: &str, on: bool) -> Result<(), Error> {
         let endpoint = if on { "user_follow" } else { "user_unfollow" };
-        self.call(Method::Post, endpoint, &[], Some(json!({ "username": username })), true)
-            .map(|_| ())
+        self.call(
+            Method::Post,
+            endpoint,
+            &[],
+            Some(json!({ "username": username })),
+            true,
+        )
+        .map(|_| ())
     }
 
     pub fn follow_playlist(&mut self, id: &str, on: bool) -> Result<(), Error> {
-        let endpoint = if on { "mp3_playlist_follow" } else { "mp3_playlist_unfollow" };
-        self.call(Method::Get, endpoint, &[("id".into(), id.into()), ("type".into(), "mp3".into())], None, true)
-            .map(|_| ())
+        let endpoint = if on {
+            "mp3_playlist_follow"
+        } else {
+            "mp3_playlist_unfollow"
+        };
+        self.call(
+            Method::Get,
+            endpoint,
+            &[("id".into(), id.into()), ("type".into(), "mp3".into())],
+            None,
+            true,
+        )
+        .map(|_| ())
     }
 
     /// Creates a playlist with its first song (RJ has no empty playlists);
@@ -355,7 +481,10 @@ impl RjClient {
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
             })
-            .ok_or_else(|| Error { kind: ErrorKind::Parse, detail: "no playlist id".into() })
+            .ok_or_else(|| Error {
+                kind: ErrorKind::Parse,
+                detail: "no playlist id".into(),
+            })
     }
 
     pub fn add_to_playlist(&mut self, playlist_id: &str, song_id: &str) -> Result<(), Error> {
@@ -374,19 +503,47 @@ impl RjClient {
     }
 
     pub fn remove_playlist(&mut self, playlist_id: &str) -> Result<(), Error> {
-        self.call(Method::Get, "mp3_playlist_remove", &[("type".into(), "mp3".into()), ("id".into(), playlist_id.into())], None, true)
-            .map(|_| ())
+        self.call(
+            Method::Get,
+            "mp3_playlist_remove",
+            &[
+                ("type".into(), "mp3".into()),
+                ("id".into(), playlist_id.into()),
+            ],
+            None,
+            true,
+        )
+        .map(|_| ())
     }
 
     pub fn rename_playlist(&mut self, playlist_id: &str, name: &str) -> Result<(), Error> {
-        self.call(Method::Get, "mp3_playlist_rename", &[("id".into(), playlist_id.into()), ("name".into(), name.into())], None, true)
-            .map(|_| ())
+        self.call(
+            Method::Get,
+            "mp3_playlist_rename",
+            &[
+                ("id".into(), playlist_id.into()),
+                ("name".into(), name.into()),
+            ],
+            None,
+            true,
+        )
+        .map(|_| ())
     }
 
     /// Removes one entry by its playlist `item` value.
     pub fn remove_playlist_item(&mut self, playlist_id: &str, item: &str) -> Result<(), Error> {
-        self.call(Method::Get, "mp3_playlist_item_remove", &[("type".into(), "mp3".into()), ("id".into(), playlist_id.into()), ("item".into(), item.into())], None, true)
-            .map(|_| ())
+        self.call(
+            Method::Get,
+            "mp3_playlist_item_remove",
+            &[
+                ("type".into(), "mp3".into()),
+                ("id".into(), playlist_id.into()),
+                ("item".into(), item.into()),
+            ],
+            None,
+            true,
+        )
+        .map(|_| ())
     }
 }
 

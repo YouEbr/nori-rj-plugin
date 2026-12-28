@@ -5,7 +5,7 @@
 //! is optional at the source; nothing here trusts one shape.
 
 use nori_plugin_sdk::types::{Artist, ArtistRef, Explicit, Playlist, Song};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::naming;
 
@@ -51,7 +51,11 @@ pub fn album_parts(v: &Value) -> Option<(Option<String>, Option<String>, Option<
         } else if let Some(name) = album.as_str() {
             let name = name.trim();
             if !name.is_empty() {
-                return Some((id_of(v, "album_id"), Some(name.to_string()), str_of(v, "album_artist")));
+                return Some((
+                    id_of(v, "album_id"),
+                    Some(name.to_string()),
+                    str_of(v, "album_artist"),
+                ));
             }
         }
     }
@@ -108,11 +112,17 @@ pub fn song(v: &Value) -> Option<Song> {
     // song's own numeric id so "go to album" opens the album it belongs to.
     let album_id = album_parts(v).map(|_| id.clone());
     let duration = num_of(v, "duration").map(|d| d.round() as u32).unwrap_or(0);
-    let bpm = num_of(v, "bpm").filter(|b| *b > 0.0 && *b < 1000.0).map(|b| b as u32).unwrap_or(0);
+    let bpm = num_of(v, "bpm")
+        .filter(|b| *b > 0.0 && *b < 1000.0)
+        .map(|b| b as u32)
+        .unwrap_or(0);
     let artists = if artist.is_empty() {
         Vec::new()
     } else {
-        vec![ArtistRef { id: Some(artist.clone()), name: artist.clone() }]
+        vec![ArtistRef {
+            id: Some(artist.clone()),
+            name: artist.clone(),
+        }]
     };
     // A composite id keeps saved download names readable; `rj_id` recovers
     // the numeric id for every RJ endpoint call.
@@ -121,7 +131,11 @@ pub fn song(v: &Value) -> Option<Song> {
         id,
         title,
         artist: artist.clone(),
-        artist_id: if artist.is_empty() { None } else { Some(artist.clone()) },
+        artist_id: if artist.is_empty() {
+            None
+        } else {
+            Some(artist.clone())
+        },
         artists,
         album,
         album_id,
@@ -147,10 +161,7 @@ pub fn episode(v: &Value) -> Option<Song> {
         .or_else(|| str_of(v, "artist"))
         .unwrap_or_default();
     let artist = naming::pretty_artist(&dj);
-    let title = naming::clean_title(
-        &str_of(v, "title").unwrap_or_default(),
-        &artist,
-    );
+    let title = naming::clean_title(&str_of(v, "title").unwrap_or_default(), &artist);
     if title.is_empty() {
         return None;
     }
@@ -158,7 +169,10 @@ pub fn episode(v: &Value) -> Option<Song> {
     let artists = if artist.is_empty() {
         Vec::new()
     } else {
-        vec![ArtistRef { id: Some(artist.clone()), name: artist.clone() }]
+        vec![ArtistRef {
+            id: Some(artist.clone()),
+            name: artist.clone(),
+        }]
     };
     // The show is the album in Nori's vocabulary: every episode of a show
     // groups under the show name and opens its album page ("show-..."). A
@@ -168,12 +182,13 @@ pub fn episode(v: &Value) -> Option<Song> {
         .or_else(|| str_of(v, "permlink"));
     let album = str_of(v, "show_title")
         .map(|s| s.to_string())
-        .unwrap_or_else(|| show_permlink
-            .clone()
-            .map(|p| naming::cap(&p.replace('-', " ")))
-            .unwrap_or_default());
-    let album_id = show_permlink
-        .map(|p| format!("{}{p}", naming::SHOW_ALBUM_PREFIX));
+        .unwrap_or_else(|| {
+            show_permlink
+                .clone()
+                .map(|p| naming::cap(&p.replace('-', " ")))
+                .unwrap_or_default()
+        });
+    let album_id = show_permlink.map(|p| format!("{}{p}", naming::SHOW_ALBUM_PREFIX));
     // Composite over the episode namespace: songs and episodes collide
     // numerically (`mp3?id` and `podcast?id` answer different records), so
     // episode ids carry the pod prefix. See `song()`.
@@ -182,7 +197,11 @@ pub fn episode(v: &Value) -> Option<Song> {
         id,
         title,
         artist: artist.clone(),
-        artist_id: if artist.is_empty() { None } else { Some(artist.clone()) },
+        artist_id: if artist.is_empty() {
+            None
+        } else {
+            Some(artist.clone())
+        },
         artists,
         album,
         album_id,
@@ -218,7 +237,9 @@ pub fn album(v: &Value) -> Option<nori_plugin_sdk::types::Album> {
         artist,
         artist_id: None,
         cover: str_of(v, "photo"),
-        song_count: num_of(v, "album_tracks_count").map(|c| c as u32).unwrap_or(0),
+        song_count: num_of(v, "album_tracks_count")
+            .map(|c| c as u32)
+            .unwrap_or(0),
         duration: 0,
         year: num_of(v, "release_year").map(|y| y as u32).unwrap_or(0),
         released: None,
@@ -273,6 +294,7 @@ pub fn artist(name: &str, photo: Option<&str>, album_count: Option<u32>) -> Arti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn fixture(name: &str) -> Value {
         let path = format!("{}/tests/fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
@@ -309,7 +331,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn episode_groups_under_its_show_album() {
         // The show is the album in Nori's vocabulary: episodes group under
         // the show name and open its album page.
@@ -331,9 +352,13 @@ mod tests {
             "show_permlink": "", "permlink": "New-Year-Mix-2026-Deejay-Al",
         });
         let e = episode(&v).expect("episode");
-        assert_eq!(e.album_id.as_deref(), Some("show-New-Year-Mix-2026-Deejay-Al"));
+        assert_eq!(
+            e.album_id.as_deref(),
+            Some("show-New-Year-Mix-2026-Deejay-Al")
+        );
     }
 
+    #[test]
     fn album_reference_uses_the_own_track_id() {
         // RJ resolves an album by any of its tracks' ids; the nested album
         // dict's id is a foreign namespace (1304 answers "Tohi", not this

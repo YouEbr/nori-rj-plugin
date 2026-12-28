@@ -57,9 +57,7 @@ pub fn clean_title(title: &str, artist: &str) -> String {
             break;
         }
         let rest = &t[a.len()..];
-        let rest = rest.trim_start_matches(|c: char| {
-            matches!(c, '-' | '–' | '—' | ':' | ' ' | '\t' | '"')
-        });
+        let rest = rest.trim_start_matches(['-', '–', '—', ':', ' ', '\t', '"']);
         if rest.is_empty() {
             break;
         }
@@ -75,13 +73,44 @@ pub fn clean_title(title: &str, artist: &str) -> String {
 /// Persian letters to Latin, a small fixed table. Characters outside the
 /// table pass through unchanged; `slug` drops what stays non-ASCII.
 const TRANSLITERATE: [(char, &str); 38] = [
-    ('آ', "a"), ('أ', "a"), ('ا', "a"), ('ب', "b"), ('پ', "p"), ('ت', "t"),
-    ('ث', "s"), ('ج', "j"), ('چ', "ch"), ('ح', "h"), ('خ', "kh"), ('د', "d"),
-    ('ذ', "z"), ('ر', "r"), ('ز', "z"), ('ژ', "zh"), ('س', "s"), ('ش', "sh"),
-    ('ص', "s"), ('ض', "z"), ('ط', "t"), ('ظ', "z"), ('ع', "a"), ('غ', "gh"),
-    ('ف', "f"), ('ق', "gh"), ('ک', "k"), ('ك', "k"), ('گ', "g"), ('ل', "l"),
-    ('م', "m"), ('ن', "n"), ('ه', "h"), ('و', "v"), ('ی', "y"), ('ي', "y"),
-    ('ۍ', "y"), ('ة', "h"),
+    ('آ', "a"),
+    ('أ', "a"),
+    ('ا', "a"),
+    ('ب', "b"),
+    ('پ', "p"),
+    ('ت', "t"),
+    ('ث', "s"),
+    ('ج', "j"),
+    ('چ', "ch"),
+    ('ح', "h"),
+    ('خ', "kh"),
+    ('د', "d"),
+    ('ذ', "z"),
+    ('ر', "r"),
+    ('ز', "z"),
+    ('ژ', "zh"),
+    ('س', "s"),
+    ('ش', "sh"),
+    ('ص', "s"),
+    ('ض', "z"),
+    ('ط', "t"),
+    ('ظ', "z"),
+    ('ع', "a"),
+    ('غ', "gh"),
+    ('ف', "f"),
+    ('ق', "gh"),
+    ('ک', "k"),
+    ('ك', "k"),
+    ('گ', "g"),
+    ('ل', "l"),
+    ('م', "m"),
+    ('ن', "n"),
+    ('ه', "h"),
+    ('و', "v"),
+    ('ی', "y"),
+    ('ي', "y"),
+    ('ۍ', "y"),
+    ('ة', "h"),
 ];
 
 /// Map Persian letters to Latin; ASCII passes through as it is; anything
@@ -164,6 +193,10 @@ pub fn pod_record_id(numeric: &str, artist: &str, title: &str) -> String {
 
 /// The id segment of an RJ site url, as radiojavanapi's `url_to_id` does:
 /// the last path segment of allowed characters. Without one, None.
+///
+/// Kept as a public helper for parity with radiojavanapi and covered by tests;
+/// the cdylib build does not call it, hence the allow.
+#[allow(dead_code)]
 pub fn url_to_id(url: &str) -> Option<String> {
     // The id lives in the path, after the scheme and host: a bare host url
     // carries none.
@@ -208,14 +241,21 @@ pub fn premium_candidates(preview: &str) -> Vec<(String, &'static str)> {
     if !preview.contains("/preview/") {
         return Vec::new();
     }
-    let stem = preview.rsplit_once('.').map(|(base, _)| base).unwrap_or(preview);
-    [("mp3-256", ".mp3"), ("aac-256", ".m4a"), ("aac-128", ".m4a")]
-        .iter()
-        .map(|&(tier, ext)| {
-            let url = stem.replace("/preview/", &format!("/{tier}/"));
-            (format!("{url}{ext}"), tier)
-        })
-        .collect()
+    let stem = preview
+        .rsplit_once('.')
+        .map(|(base, _)| base)
+        .unwrap_or(preview);
+    [
+        ("mp3-256", ".mp3"),
+        ("aac-256", ".m4a"),
+        ("aac-128", ".m4a"),
+    ]
+    .iter()
+    .map(|&(tier, ext)| {
+        let url = stem.replace("/preview/", &format!("/{tier}/"));
+        (format!("{url}{ext}"), tier)
+    })
+    .collect()
 }
 
 #[cfg(test)]
@@ -274,17 +314,30 @@ mod tests {
 
     #[test]
     fn premium_candidates_derive_the_tier_paths() {
-        let preview = "https://host2.rjmedia-content.app/media/podcast/preview/5501-1d160e49181a052.mp3";
+        let preview =
+            "https://host2.rjmedia-content.app/media/podcast/preview/5501-1d160e49181a052.mp3";
         let candidates = premium_candidates(preview);
         assert_eq!(candidates.len(), 3);
-        assert_eq!(candidates[0].0, "https://host2.rjmedia-content.app/media/podcast/mp3-256/5501-1d160e49181a052.mp3");
+        assert_eq!(
+            candidates[0].0,
+            "https://host2.rjmedia-content.app/media/podcast/mp3-256/5501-1d160e49181a052.mp3"
+        );
         assert_eq!(candidates[0].1, "mp3-256");
-        assert_eq!(candidates[1].0, "https://host2.rjmedia-content.app/media/podcast/aac-256/5501-1d160e49181a052.m4a");
+        assert_eq!(
+            candidates[1].0,
+            "https://host2.rjmedia-content.app/media/podcast/aac-256/5501-1d160e49181a052.m4a"
+        );
         assert_eq!(candidates[1].1, "aac-256");
-        assert_eq!(candidates[2].0, "https://host2.rjmedia-content.app/media/podcast/aac-128/5501-1d160e49181a052.m4a");
+        assert_eq!(
+            candidates[2].0,
+            "https://host2.rjmedia-content.app/media/podcast/aac-128/5501-1d160e49181a052.m4a"
+        );
         assert_eq!(candidates[2].1, "aac-128");
         // A song url carries no preview folder: nothing derives.
-        assert!(premium_candidates("https://host1.rjmedia-content.app/media/mp3/7301-abc.mp3").is_empty());
+        assert!(
+            premium_candidates("https://host1.rjmedia-content.app/media/mp3/7301-abc.mp3")
+                .is_empty()
+        );
     }
 
     #[test]
@@ -324,9 +377,15 @@ mod tests {
 
     #[test]
     fn slug_is_ascii_and_capped() {
-        assert_eq!(slug("Sami Beigi", "To Baladi Mano"), "Sami-Beigi-To-Baladi-Mano");
+        assert_eq!(
+            slug("Sami Beigi", "To Baladi Mano"),
+            "Sami-Beigi-To-Baladi-Mano"
+        );
         // Persian arrives transliterated, spaces collapse to single dashes.
-        assert_eq!(slug("DJ   Taba", "Abo  Atash   127"), "DJ-Taba-Abo-Atash-127");
+        assert_eq!(
+            slug("DJ   Taba", "Abo  Atash   127"),
+            "DJ-Taba-Abo-Atash-127"
+        );
         // Non-ASCII leftovers are dropped, runs collapse.
         assert_eq!(slug("Sasy", "Zakaria!@#"), "Sasy-Zakaria");
         let long = slug("A", &"x".repeat(200));
@@ -335,10 +394,16 @@ mod tests {
 
     #[test]
     fn record_id_carries_numeric_prefix() {
-        assert_eq!(record_id("160883", "Sami Beigi", "To Baladi Mano"), "160883-Sami-Beigi-To-Baladi-Mano");
+        assert_eq!(
+            record_id("160883", "Sami Beigi", "To Baladi Mano"),
+            "160883-Sami-Beigi-To-Baladi-Mano"
+        );
         // Without a slug the plain numeric id stays.
         assert_eq!(record_id("160883", "", ""), "160883");
-        assert_eq!(rj_id(&record_id("5576", "DJ Taba", "Abo Atash 127")), "5576");
+        assert_eq!(
+            rj_id(&record_id("5576", "DJ Taba", "Abo Atash 127")),
+            "5576"
+        );
     }
 
     #[test]

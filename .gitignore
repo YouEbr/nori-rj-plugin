@@ -1,5 +1,5 @@
 /target
 /package
 /clidata*
-*.noriplugin
+/*.noriplugin
 TESTING-STATUS.md

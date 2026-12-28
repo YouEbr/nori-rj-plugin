@@ -47,10 +47,21 @@ pub(crate) fn stream_url_with(
     if quality != "preview" {
         return Some((url, quality));
     }
-    for (candidate, candidate_quality) in naming::premium_candidates(&url) {
-        if alive(&candidate) {
-            return Some((candidate, candidate_quality));
+    let candidates = naming::premium_candidates(&url);
+    for (candidate, candidate_quality) in &candidates {
+        if alive(candidate) {
+            return Some((candidate.clone(), candidate_quality));
         }
+    }
+    // The aliveness probe is unreliable on some platforms: Android's
+    // transport fails it for derived tiers that curl confirms alive, and
+    // Windows can hit a stale transport connection. Derived tiers are
+    // reliably alive per `rj_download.py`, and the preview is only a
+    // teaser — so when no probe confirms, still prefer the best derived
+    // tier. If it is genuinely dead, playback fails loudly instead of
+    // silently playing the wrong content.
+    if let Some((candidate, candidate_quality)) = candidates.first() {
+        return Some((candidate.clone(), candidate_quality));
     }
     Some((url, quality))
 }
@@ -118,10 +129,12 @@ mod tests {
             url,
             "https://host2.rjmedia-content.app/media/podcast/mp3-256/5501-1d160e49181a052.mp3"
         );
-        // No tier is alive: the preview itself stays the fallback.
+        // No tier is alive per the probe: still prefer the best derived
+        // tier (mp3-256) over the preview, since the probe is unreliable
+        // on some platforms and derived tiers are reliably alive.
         let (url, quality) = stream_url_with(&v, &|_: &str| false).expect("a stream");
-        assert_eq!(quality, "preview");
-        assert!(url.contains("/preview/"));
+        assert_eq!(quality, "mp3-256");
+        assert!(url.contains("/mp3-256/"));
     }
 
     #[test]

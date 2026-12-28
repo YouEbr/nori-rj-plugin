@@ -47,7 +47,28 @@ pub fn url_alive(url: &str) -> bool {
         body: None,
         timeout_ms: Some(15_000),
     };
-    matches!(fetch(&req), Ok(r) if r.status == 200 || r.status == 206)
+    let alive = match fetch(&req) {
+        Ok(r) => {
+            let ok = r.status == 200 || r.status == 206;
+            log::write(
+                log::Level::Info,
+                &format!(
+                    "url_alive {url} -> HTTP {} ({})",
+                    r.status,
+                    if ok { "alive" } else { "dead" }
+                ),
+            );
+            ok
+        }
+        Err(e) => {
+            log::write(
+                log::Level::Info,
+                &format!("url_alive {url} -> ERR {:?} ({})", e.kind, e.detail),
+            );
+            false
+        }
+    };
+    alive
 }
 
 /// One RJ session: the cookie set by `app_config` and renewed by `login`.

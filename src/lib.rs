@@ -98,6 +98,12 @@ impl NoriRj {
     /// Cloudflare challenge plain HTTP clients never pass, so it is only a
     /// fallback. Resolved shows are cached for this instance's lifetime.
     /// Shared by show playlists and by show album pages so both views agree.
+    ///
+    /// The search endpoint already returns full episode records (id, title,
+    /// podcast_artist, duration, photo, link, preview_link, show_permlink,
+    /// created_at), so we use those entries directly instead of making one
+    /// API call per episode permlink. The show page scrape is only a
+    /// fallback when search returns no episodes for the show.
     pub(crate) fn resolve_show(&mut self, permlink: &str) -> (Vec<Value>, Option<Value>) {
         let mut c = self.anon();
         let mut resolved: Vec<Value> = self.shows.get(permlink).cloned().unwrap_or_default();
@@ -109,12 +115,10 @@ impl NoriRj {
                     .get("shows")
                     .and_then(|a| a.as_array())
                     .and_then(|a| a.first().cloned());
-                let mut permlinks: Vec<String> = Vec::new();
+                // A standalone mix carries an empty show_permlink and IS its
+                // own show: accept its own permlink too.
                 if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
                     for entry in arr {
-                        // A standalone mix carries an empty show_permlink and
-                        // IS its own show: accept its own permlink too, or it
-                        // resolves to no episodes and plays nothing.
                         let same_show = entry
                             .get("show_permlink")
                             .and_then(|s| s.as_str())
@@ -123,17 +127,12 @@ impl NoriRj {
                                 .get("permlink")
                                 .and_then(|s| s.as_str())
                                 .is_some_and(|s| s == permlink);
-                        if let Some(per) = entry.get("permlink").and_then(|s| s.as_str()) {
-                            if same_show
-                                && !permlinks.iter().any(|p| p == per)
-                                && permlinks.len() < 30
-                            {
-                                permlinks.push(per.to_string());
-                            }
+                        if same_show {
+                            resolved.push(entry.clone());
                         }
                     }
                 }
-                if permlinks.is_empty() {
+                if resolved.is_empty() {
                     // The show page sits behind a Cloudflare challenge plain
                     // HTTP clients never pass: fallback only.
                     let html = c
@@ -141,15 +140,15 @@ impl NoriRj {
                             "https://play.radiojavan.com/podcast/show/{permlink}"
                         ))
                         .unwrap_or_default();
-                    permlinks.extend(episode_permlinks(&html, permlink));
-                }
-                for per in &permlinks {
-                    if let Ok(v) = c.podcast(per) {
-                        let single = match v {
-                            Value::Array(mut a) => a.drain(..).next().unwrap_or(Value::Null),
-                            other => other,
-                        };
-                        resolved.push(single);
+                    let permlinks = episode_permlinks(&html, permlink);
+                    for per in &permlinks {
+                        if let Ok(v) = c.podcast(per) {
+                            let single = match v {
+                                Value::Array(mut a) => a.drain(..).next().unwrap_or(Value::Null),
+                                other => other,
+                            };
+                            resolved.push(single);
+                        }
                     }
                 }
                 resolved.sort_by(|a, b| created_at(b).cmp(created_at(a)));

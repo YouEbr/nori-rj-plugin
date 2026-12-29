@@ -1,5 +1,17 @@
 # nori-rj-plugin — Agent Instructions
 
+## GitHub hygiene
+
+- **Every bug, feature, or other work item has a Jira ticket.** Do not start
+  work without a ticket reference.
+- **Commits reference their Jira ticket.** Use one of:
+  - `fix: ... (JIRA-123)` — bug fix
+  - `feat: ... (JIRA-123)` — new feature
+  - `chore: ... (JIRA-123)` — maintenance
+  - `Closes JIRA-123` in the commit body — when the work fully resolves the ticket
+- **Close the ticket** when the work is merged and verified. Do not leave
+  tickets open after the corresponding commit is pushed.
+
 ## Release process
 
 Releases are prepared with `scripts/release.ps1`:
@@ -12,6 +24,15 @@ The script runs CI gates, builds the wasm, stages files **from the repo root**
 (`README.md`, `strings/en.toml`), creates the `.noriplugin` ZIP with
 forward-slash entry names, validates the structure, signs and verifies the
 digest, and updates `index.json`. It does **not** commit, tag or push.
+
+## Package storage
+
+- All `.noriplugin` files are kept in `packages/` (tracked in git) and each
+  version has its own GitHub release with the package as an asset.
+- `index.json` references packages by relative path (`packages/...`) for
+  recent versions; older entries may use full GitHub release URLs.
+- **Keep all versions.** Do not delete old packages or releases — nori's
+  update mechanism reads `index.json` and downloads from the listed URLs.
 
 ## Critical pitfalls (learned the hard way)
 
@@ -46,3 +67,4 @@ digest, and updates `index.json`. It does **not** commit, tag or push.
 - [ ] Tag `v<version>`, push `main` + tag
 - [ ] `gh release create v<version> packages/nori-rj-plugin-<version>.noriplugin`
 - [ ] Test install on both Windows and Android before announcing
+

@@ -46,6 +46,9 @@ jobs:
           for plugin in index['plugins']:
               for v in plugin['versions']:
                   path = v['url']
+                  # Skip external URLs (full https:// links to GitHub releases)
+                  if path.startswith('http://') or path.startswith('https://'):
+                      continue
                   if not os.path.exists(path):
                       errors.append(f"{path}: file not found")
                       continue

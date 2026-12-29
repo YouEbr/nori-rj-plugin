@@ -260,6 +260,18 @@ impl Provider for NoriRj {
                 let v = c.search(&query)?;
                 let mut songs = songs_of(v.get("mp3s"));
                 let mut seen: HashSet<String> = songs.iter().map(|s| s.id.clone()).collect();
+                // Podcast episodes also answer as songs: add them so a
+                // search for a show lists its episodes, not just the show
+                // album. Deduplicated by id against the mp3s above.
+                if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
+                    for entry in arr {
+                        if let Some(song) = wire::episode(entry) {
+                            if seen.insert(song.id.clone()) {
+                                songs.push(song);
+                            }
+                        }
+                    }
+                }
                 // The artist endpoint answers the query when it names an
                 // artist (its mixes, its podcasts). Arbitrary queries error
                 // or come back empty: ignored silently, search stands.
@@ -332,12 +344,64 @@ impl Provider for NoriRj {
                     // groups every track under its show name, so an episode's
                     // "go to album" opens the show here. Resolve exactly the
                     // way show playlists do (same window, same cache).
+                    let was_cached = self.shows.contains_key(permlink);
                     let (resolved, show_entry) = self.resolve_show(permlink);
                     if resolved.is_empty() {
                         return Ok(provider::Page::None);
                     }
-                    let songs: Vec<nori_plugin_sdk::types::Song> =
+                    let mut songs: Vec<nori_plugin_sdk::types::Song> =
                         resolved.iter().filter_map(wire::episode).collect();
+                    // The search endpoint returns a rolling window of
+                    // episodes. When we actually searched (cache was empty),
+                    // probe downward from the lowest known episode id to
+                    // pick up older ones, within a bounded budget. A cached
+                    // show (or a test) skips probing: no host fetch available.
+                    if !was_cached {
+                        let mut c = self.anon();
+                        if let Some(lowest) = songs
+                            .iter()
+                            .filter_map(|s| naming::rj_id(&s.id).parse::<u64>().ok())
+                            .min()
+                        {
+                            for step in 1..=40u64 {
+                                if songs.len() >= 60 {
+                                    break;
+                                }
+                                let candidate = lowest.saturating_sub(step);
+                                if candidate == 0 {
+                                    break;
+                                }
+                                let Ok(v) = c.podcast(&candidate.to_string()) else {
+                                    continue;
+                                };
+                                let single = match v {
+                                    Value::Array(mut a) => {
+                                        a.drain(..).next().unwrap_or(Value::Null)
+                                    }
+                                    other => other,
+                                };
+                                let same_show = single
+                                    .get("show_permlink")
+                                    .and_then(|s| s.as_str())
+                                    .is_some_and(|s| s == permlink);
+                                if !same_show {
+                                    continue;
+                                }
+                                let Some(song) = wire::episode(&single) else {
+                                    continue;
+                                };
+                                if !songs.iter().any(|s| s.id == song.id) {
+                                    songs.push(song);
+                                }
+                            }
+                        }
+                        songs.sort_by(|a, b| {
+                            naming::rj_id(&b.id)
+                                .parse::<u64>()
+                                .unwrap_or(0)
+                                .cmp(&naming::rj_id(&a.id).parse::<u64>().unwrap_or(0))
+                        });
+                    }
                     let (cover, owner) = episode_artwork(&resolved);
                     let name = show_entry
                         .as_ref()

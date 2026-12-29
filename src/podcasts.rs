@@ -19,23 +19,42 @@ pub(crate) const PODCAST_PREFIX: &str = "podcast-";
 /// A show album record from a search `shows` or `podcasts` entry: one
 /// album per show, never one per episode. The album id uses the
 /// `show-` prefix so the album page handler resolves it.
+///
+/// For show entries (`type: "show"`), the name comes from `show_title` or
+/// is derived from `permlink`. For episode entries (`type: "podcast"`),
+/// the name is derived from `show_permlink` — never from the episode's
+/// own `title`, which would name the album after the episode.
 pub(crate) fn show_album(entry: &Value) -> Option<Album> {
-    let permlink = entry
-        .get("show_permlink")
-        .or_else(|| entry.get("permlink"))
-        .and_then(|s| s.as_str())
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())?
-        .to_string();
-    let name = entry
-        .get("show_title")
-        .or_else(|| entry.get("title"))
-        .or_else(|| entry.get("name"))
-        .and_then(|s| s.as_str())
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| naming::cap(&permlink.replace('-', " ")));
+    let is_episode = entry.get("type").and_then(|t| t.as_str()) == Some("podcast");
+    let permlink = if is_episode {
+        entry
+            .get("show_permlink")
+            .and_then(|s| s.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())?
+            .to_string()
+    } else {
+        entry
+            .get("permlink")
+            .or_else(|| entry.get("show_permlink"))
+            .and_then(|s| s.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())?
+            .to_string()
+    };
+    let name = if is_episode {
+        // Episode entries: derive the show name from show_permlink.
+        naming::cap(&permlink.replace('-', " "))
+    } else {
+        entry
+            .get("show_title")
+            .or_else(|| entry.get("name"))
+            .and_then(|s| s.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| naming::cap(&permlink.replace('-', " ")))
+    };
     let owner = entry
         .get("podcast_artist")
         .and_then(|s| s.as_str())

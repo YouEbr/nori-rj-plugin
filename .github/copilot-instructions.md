@@ -15,6 +15,18 @@
   `README.md`, the `about` text in `index.json`, and `strings/en.toml` to
   ensure they reflect the latest capabilities. Do not let docs drift.
 
+## Testing workflow
+
+For fixes/features needing platform testing:
+
+1. **Quick Windows check**: I can load the wasm directly into the Windows
+   install (bypassing release) — ask the user to test on Windows to verify
+   the fix works. This skips packaging/signing validation.
+2. **Final verification**: Always create a new release (rc.X) and test on
+   **both** Windows and Android before considering the fix complete.
+3. **Exception**: Android testing always requires a release — manual swap
+   only works on Windows.
+
 ## Release process
 
 Releases are prepared with `scripts/release.ps1`:

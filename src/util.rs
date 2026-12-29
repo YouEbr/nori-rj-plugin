@@ -9,6 +9,7 @@ use crate::naming;
 
 /// Append `add` to `base` keeping uniqueness by song id and the cap, newest
 /// first; returns how many were added.
+#[allow(dead_code)]
 pub(crate) fn append_unique(base: &mut Vec<Song>, add: Vec<Song>, cap: usize) -> usize {
     let mut added = 0;
     for s in add {

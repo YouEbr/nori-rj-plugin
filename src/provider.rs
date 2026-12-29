@@ -1,8 +1,8 @@
 //! The provider extension point: catalog browsing, search, playback, likes,
 //! follows, playlists and podcasts over the RJ API.
 //!
-//! Podcasts are represented as playlists (see [`crate::podcasts`]): a show is
-//! a playlist of its newest episode, and an episode's "go to album" opens the
+//! Podcasts are represented as albums (see [`crate::podcasts`]): a show is
+//! an album of its episodes, and an episode's "go to album" opens the
 //! show as an album page.
 
 use std::collections::{HashMap, HashSet};
@@ -18,9 +18,9 @@ use crate::api::RjClient;
 use crate::catalog::{album_key, browse_pages, merge_songs, search_artists, songs_of};
 use crate::naming;
 use crate::podcasts::{
-    collect_shows, episode_artwork, newest_episode_name, show_playlist, PODCAST_PREFIX, SHOW_PREFIX,
+    collect_show_albums, episode_artwork, newest_episode_name, show_album, PODCAST_PREFIX,
 };
-use crate::util::{append_unique, created_at, guest_marker, stream_url};
+use crate::util::{created_at, guest_marker, stream_url};
 use crate::wire;
 use crate::NoriRj;
 
@@ -202,7 +202,7 @@ impl Provider for NoriRj {
                         playlists: Vec::new(),
                     });
                 }
-                // Podcasts shelf: shows as playlists (see the module docs).
+                // Podcasts shelf: shows as albums (see the module docs).
                 // RJ lists far more shows than one browse kind carries: the
                 // kinds are unioned, deduped by show. Cards name the show by
                 // its newest episode (what RJ's own cards show), newest first.
@@ -222,9 +222,9 @@ impl Provider for NoriRj {
                         }
                     }
                 }
-                let mut podcasts: Vec<(String, nori_plugin_sdk::types::Playlist)> = Vec::new();
+                let mut podcasts: Vec<(String, nori_plugin_sdk::types::Album)> = Vec::new();
                 for (_perm, entries) in by_show {
-                    let Some(mut show) = show_playlist(&entries[0]) else {
+                    let Some(mut show) = show_album(&entries[0]) else {
                         continue;
                     };
                     if let Some(name) = newest_episode_name(&entries) {
@@ -242,15 +242,15 @@ impl Provider for NoriRj {
                     }
                 }
                 podcasts.sort_by(|a, b| b.0.cmp(&a.0));
-                let podcasts: Vec<nori_plugin_sdk::types::Playlist> =
+                let podcasts: Vec<nori_plugin_sdk::types::Album> =
                     podcasts.into_iter().map(|(_, p)| p).take(200).collect();
                 if !podcasts.is_empty() {
                     shelves.push(Shelf {
                         title: "Podcasts".to_string(),
                         songs: Vec::new(),
-                        albums: Vec::new(),
+                        albums: podcasts,
                         artists: Vec::new(),
-                        playlists: podcasts,
+                        playlists: Vec::new(),
                     });
                 }
                 Ok(provider::Page::Feed(shelves))
@@ -269,15 +269,15 @@ impl Provider for NoriRj {
                     merge_songs(&mut songs, &mut seen, av.get("mp3s"));
                 }
                 let mut seen_shows: HashSet<String> = HashSet::new();
-                let mut shows: Vec<nori_plugin_sdk::types::Playlist> = Vec::new();
-                collect_shows(v.get("shows"), &mut seen_shows, &mut shows);
-                collect_shows(v.get("podcasts"), &mut seen_shows, &mut shows);
+                let mut shows: Vec<nori_plugin_sdk::types::Album> = Vec::new();
+                collect_show_albums(v.get("shows"), &mut seen_shows, &mut shows);
+                collect_show_albums(v.get("podcasts"), &mut seen_shows, &mut shows);
                 if let Some(av) = &artist_v {
-                    collect_shows(av.get("podcasts"), &mut seen_shows, &mut shows);
+                    collect_show_albums(av.get("podcasts"), &mut seen_shows, &mut shows);
                 }
                 let mut seen_albums: HashSet<String> = HashSet::new();
                 // Search album entries are song-shaped; keep one record per album.
-                let albums: Vec<nori_plugin_sdk::types::Album> = v
+                let mut albums: Vec<nori_plugin_sdk::types::Album> = v
                     .get("albums")
                     .and_then(|a| a.as_array())
                     .map(|arr| {
@@ -287,13 +287,14 @@ impl Provider for NoriRj {
                             .collect()
                     })
                     .unwrap_or_default();
+                // Shows are albums too: merge them into the albums list.
+                albums.extend(shows);
                 let artists: Vec<nori_plugin_sdk::types::Artist> = search_artists(&v);
-                let mut playlists: Vec<nori_plugin_sdk::types::Playlist> = v
+                let playlists: Vec<nori_plugin_sdk::types::Playlist> = v
                     .get("playlists")
                     .and_then(|a| a.as_array())
                     .map(|arr| arr.iter().filter_map(wire::playlist).collect())
                     .unwrap_or_default();
-                playlists.extend(shows);
                 Ok(provider::Page::Found(Found {
                     songs,
                     albums,
@@ -500,123 +501,6 @@ impl Provider for NoriRj {
                 Ok(provider::Page::Albums(albums))
             }
             provider::Request::Playlist(id) => {
-                if let Some(permlink) = id.strip_prefix(SHOW_PREFIX) {
-                    // The search endpoint's rolling window answers fast and
-                    // reliably; the show page sits behind a Cloudflare
-                    // challenge plain HTTP clients never pass, so it is only
-                    // a fallback now. Resolved shows are cached for this
-                    // instance's lifetime. The first song is the newest
-                    // episode, so playing a show plays the newest episode.
-                    let started = std::time::Instant::now();
-                    let (resolved, show_entry) = self.resolve_show(permlink);
-                    let mut c = self.anon();
-                    log::write(
-                        log::Level::Info,
-                        &format!(
-                            "show {permlink}: {} episode(s) in {}ms",
-                            resolved.len(),
-                            started.elapsed().as_millis()
-                        ),
-                    );
-                    let mut songs: Vec<nori_plugin_sdk::types::Song> =
-                        resolved.iter().filter_map(wire::episode).collect();
-                    // The search's own show entry carries the real title,
-                    // owner and artwork; the synthetic record only as fallback.
-                    let mut playlist =
-                        show_entry
-                            .as_ref()
-                            .and_then(show_playlist)
-                            .unwrap_or_else(|| nori_plugin_sdk::types::Playlist {
-                                id: format!("{SHOW_PREFIX}{permlink}"),
-                                name: naming::cap(&permlink.replace('-', " ")),
-                                comment: None,
-                                owner: None,
-                                song_count: None,
-                                duration: 0,
-                                cover: None,
-                                starred: None,
-                            });
-                    playlist.id = id.to_string();
-                    if playlist.cover.is_none() || playlist.owner.is_none() {
-                        let (cover, owner) = episode_artwork(&resolved);
-                        if playlist.cover.is_none() {
-                            playlist.cover = cover;
-                        }
-                        if playlist.owner.is_none() {
-                            playlist.owner = owner;
-                        }
-                    }
-                    // Open with the window immediately, then append older
-                    // episodes found by probing downward from the lowest
-                    // known id, within a bounded budget; nori shows each
-                    // partial answer as it arrives, so the page never waits
-                    // on the whole history.
-                    use nori_plugin_sdk::parts;
-                    parts::show_playlist(&PlaylistPage {
-                        playlist: playlist.clone(),
-                        songs: songs.clone(),
-                    });
-                    if let Some(lowest) = songs
-                        .iter()
-                        .filter_map(|s| naming::rj_id(&s.id).parse::<u64>().ok())
-                        .min()
-                    {
-                        for step in 1..=40u64 {
-                            if songs.len() >= 60 {
-                                break;
-                            }
-                            let candidate = lowest.saturating_sub(step);
-                            if candidate == 0 {
-                                break;
-                            }
-                            let Ok(v) = c.podcast(&candidate.to_string()) else {
-                                continue;
-                            };
-                            let single = match v {
-                                Value::Array(mut a) => a.drain(..).next().unwrap_or(Value::Null),
-                                other => other,
-                            };
-                            let same_show = single
-                                .get("show_permlink")
-                                .and_then(|s| s.as_str())
-                                .is_some_and(|s| s == permlink);
-                            if !same_show {
-                                continue;
-                            }
-                            let Some(song) = wire::episode(&single) else {
-                                continue;
-                            };
-                            if append_unique(&mut songs, vec![song], 60) == 0 {
-                                continue;
-                            }
-                            parts::show_playlist(&PlaylistPage {
-                                playlist: playlist.clone(),
-                                songs: songs.clone(),
-                            });
-                        }
-                    }
-                    playlist.song_count = Some(songs.len() as u32);
-                    return Ok(provider::Page::Playlist(PlaylistPage { playlist, songs }));
-                }
-                if let Some(episode) = id.strip_prefix(PODCAST_PREFIX) {
-                    let mut c = self.anon();
-                    let v = c.podcast(naming::rj_id(episode))?;
-                    // One episode normally; an array would be a fuller answer.
-                    let items: Vec<Value> = match v {
-                        Value::Array(a) => a,
-                        _ => vec![v],
-                    };
-                    let songs: Vec<nori_plugin_sdk::types::Song> =
-                        items.iter().filter_map(wire::episode).collect();
-                    return match items.iter().find_map(show_playlist) {
-                        Some(mut playlist) => {
-                            playlist.id = id;
-                            playlist.song_count = Some(songs.len() as u32);
-                            Ok(provider::Page::Playlist(PlaylistPage { playlist, songs }))
-                        }
-                        None => Ok(provider::Page::None),
-                    };
-                }
                 let mut c = self.anon();
                 let v = c.playlist(&id)?;
                 let playlist = wire::playlist(&v).ok_or_else(|| Error {

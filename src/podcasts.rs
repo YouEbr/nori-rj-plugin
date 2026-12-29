@@ -1,13 +1,13 @@
-//! Podcasts as playlists: shows, episodes, artwork and permlinks.
+//! Podcasts as albums: shows, episodes, artwork and permlinks.
 //!
 //! The provider interface has no podcast read, and RJ exposes no bulk episode
-//! list (its show pages keep a rolling window), so each show becomes a
-//! playlist of its newest episode. Playlist ids `podcast-<episode-id>` resolve
-//! through the podcast endpoint; `podcast-show-<permlink>` is a show.
+//! list (its show pages keep a rolling window), so each show becomes an
+//! **album** of its episodes. Album ids `show-<permlink>` resolve through the
+//! show resolution; episodes are songs grouped under their show album.
 
 use std::collections::HashSet;
 
-use nori_plugin_sdk::types::Playlist;
+use nori_plugin_sdk::types::Album;
 use serde_json::Value;
 
 use crate::naming;
@@ -16,13 +16,10 @@ use crate::util::created_at;
 /// Playlist ids of podcast episodes carry this prefix.
 pub(crate) const PODCAST_PREFIX: &str = "podcast-";
 
-/// Playlist ids of podcast shows carry this prefix; the part behind it is
-/// the show's permlink.
-pub(crate) const SHOW_PREFIX: &str = "podcast-show-";
-
-/// A show playlist record from a search `shows` or `podcasts` entry: one
-/// playlist per show, never one per episode.
-pub(crate) fn show_playlist(entry: &Value) -> Option<Playlist> {
+/// A show album record from a search `shows` or `podcasts` entry: one
+/// album per show, never one per episode. The album id uses the
+/// `show-` prefix so the album page handler resolves it.
+pub(crate) fn show_album(entry: &Value) -> Option<Album> {
     let permlink = entry
         .get("show_permlink")
         .or_else(|| entry.get("permlink"))
@@ -49,15 +46,20 @@ pub(crate) fn show_playlist(entry: &Value) -> Option<Playlist> {
         .or_else(|| entry.get("photo"))
         .and_then(|s| s.as_str())
         .map(|s| s.to_string());
-    Some(Playlist {
-        id: format!("{SHOW_PREFIX}{permlink}"),
+    Some(Album {
+        id: format!("{}{permlink}", naming::SHOW_ALBUM_PREFIX),
         name,
-        comment: None,
-        owner,
-        song_count: None,
-        duration: 0,
+        artist: owner.clone().unwrap_or_default(),
+        artist_id: owner,
         cover,
-        starred: None,
+        song_count: 0,
+        duration: 0,
+        year: 0,
+        released: None,
+        kind: None,
+        genre: None,
+        starred: false,
+        external: false,
     })
 }
 
@@ -95,18 +97,20 @@ pub(crate) fn newest_episode_name(entries: &[Value]) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-/// One playlist per unique show_permlink in `entries`, skipping shows `seen`
-/// already holds, capped by the caller.
-pub(crate) fn collect_shows(
+/// One album per unique show_permlink in `entries`, skipping shows `seen`
+/// already holds, capped by the caller. Shows are albums in Nori's
+/// vocabulary: the album id uses the `show-` prefix so the album page
+/// handler resolves it.
+pub(crate) fn collect_show_albums(
     entries: Option<&Value>,
     seen: &mut HashSet<String>,
-    out: &mut Vec<Playlist>,
+    out: &mut Vec<Album>,
 ) {
     let Some(arr) = entries.and_then(|a| a.as_array()) else {
         return;
     };
     for entry in arr {
-        if let Some(show) = show_playlist(entry) {
+        if let Some(show) = show_album(entry) {
             if seen.insert(show.id.clone()) {
                 out.push(show);
             }
@@ -203,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn shows_group_into_one_playlist_each() {
+    fn shows_group_into_one_album_each() {
         let entries = serde_json::json!([
             { "type": "show", "id": 4449, "permlink": "Abo-Atash", "show_title": "Abo Atash", "podcast_artist": "DJ Taba" },
             { "type": "podcast", "id": 4450, "show_permlink": "Abo-Atash", "title": "Abo Atash 126", "podcast_artist": "DJ Taba" },
@@ -212,13 +216,13 @@ mod tests {
         ]);
         let mut seen = HashSet::new();
         let mut shows = Vec::new();
-        collect_shows(Some(&entries), &mut seen, &mut shows);
+        collect_show_albums(Some(&entries), &mut seen, &mut shows);
         assert_eq!(shows.len(), 2);
-        assert_eq!(shows[0].id, "podcast-show-Abo-Atash");
+        assert_eq!(shows[0].id, "show-Abo-Atash");
         assert_eq!(shows[0].name, "Abo Atash");
-        assert_eq!(shows[0].owner.as_deref(), Some("DJ Taba"));
+        assert_eq!(shows[0].artist, "DJ Taba");
         // A second pass adds nothing: the same shows arrive twice in search.
-        collect_shows(Some(&entries), &mut seen, &mut shows);
+        collect_show_albums(Some(&entries), &mut seen, &mut shows);
         assert_eq!(shows.len(), 2);
     }
 }

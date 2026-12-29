@@ -142,7 +142,9 @@ $newEntry = [ordered]@{
 # Prepend to versions (newest first)
 $versions = @($newEntry) + @($json.plugins[0].versions)
 $json.plugins[0].versions = $versions
-$json | ConvertTo-Json -Depth 10 | Set-Content $IndexJson -Encoding utf8
+$jsonText = $json | ConvertTo-Json -Depth 10
+# Write without UTF-8 BOM (PowerShell 5.1 Set-Content -Encoding utf8 adds one)
+[System.IO.File]::WriteAllText($IndexJson, $jsonText, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "    index.json updated with $Version" -ForegroundColor Green
 
 # --- Done ------------------------------------------------------------------

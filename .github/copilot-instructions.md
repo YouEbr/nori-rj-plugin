@@ -11,6 +11,9 @@
   - `Closes JIRA-123` in the commit body — when the work fully resolves the ticket
 - **Close the ticket** when the work is merged and verified. Do not leave
   tickets open after the corresponding commit is pushed.
+- **Keep documentation in sync.** After each bug fix or feature, revisit
+  `README.md`, the `about` text in `index.json`, and `strings/en.toml` to
+  ensure they reflect the latest capabilities. Do not let docs drift.
 
 ## Release process
 

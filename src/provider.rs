@@ -17,9 +17,7 @@ use crate::account::{liked_contains, liked_songs};
 use crate::api::RjClient;
 use crate::catalog::{album_key, browse_pages, merge_songs, search_artists, songs_of};
 use crate::naming;
-use crate::podcasts::{
-    collect_show_albums, episode_artwork, newest_episode_name, show_album, PODCAST_PREFIX,
-};
+use crate::podcasts::{collect_show_albums, episode_artwork, show_album, PODCAST_PREFIX};
 use crate::util::{created_at, guest_marker, stream_url};
 use crate::wire;
 use crate::NoriRj;
@@ -204,8 +202,8 @@ impl Provider for NoriRj {
                 }
                 // Podcasts shelf: shows as albums (see the module docs).
                 // RJ lists far more shows than one browse kind carries: the
-                // kinds are unioned, deduped by show. Cards name the show by
-                // its newest episode (what RJ's own cards show), newest first.
+                // kinds are unioned, deduped by show. Cards show the show
+                // name (from the show record), newest first.
                 let mut seen_shows: HashSet<String> = HashSet::new();
                 let mut by_show: HashMap<String, Vec<Value>> = HashMap::new();
                 for kind in ["shows", "popular", "featured", "talk"] {
@@ -222,14 +220,19 @@ impl Provider for NoriRj {
                         }
                     }
                 }
+                // Cache the episodes by show permlink so the album page can
+                // resolve them without re-searching (the search API does not
+                // match on show_permlink reliably).
+                for (perm, entries) in &by_show {
+                    self.shows
+                        .entry(perm.clone())
+                        .or_insert_with(|| entries.clone());
+                }
                 let mut podcasts: Vec<(String, nori_plugin_sdk::types::Album)> = Vec::new();
                 for (_perm, entries) in by_show {
-                    let Some(mut show) = show_album(&entries[0]) else {
+                    let Some(show) = show_album(&entries[0]) else {
                         continue;
                     };
-                    if let Some(name) = newest_episode_name(&entries) {
-                        show.name = name;
-                    }
                     if seen_shows.insert(show.id.clone()) {
                         // ISO dates sort lexicographically.
                         let at = entries
@@ -286,6 +289,24 @@ impl Provider for NoriRj {
                 collect_show_albums(v.get("podcasts"), &mut seen_shows, &mut shows);
                 if let Some(av) = &artist_v {
                     collect_show_albums(av.get("podcasts"), &mut seen_shows, &mut shows);
+                }
+                // Cache episodes by show permlink so the album page can
+                // resolve them without re-searching.
+                if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
+                    let mut by_show: HashMap<String, Vec<Value>> = HashMap::new();
+                    for entry in arr {
+                        if let Some(perm) = entry
+                            .get("show_permlink")
+                            .and_then(|s| s.as_str())
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                        {
+                            by_show.entry(perm).or_default().push(entry.clone());
+                        }
+                    }
+                    for (perm, entries) in by_show {
+                        self.shows.entry(perm).or_insert_with(|| entries.clone());
+                    }
                 }
                 let mut seen_albums: HashSet<String> = HashSet::new();
                 // Search album entries are song-shaped; keep one record per album.

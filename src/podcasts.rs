@@ -11,7 +11,6 @@ use nori_plugin_sdk::types::Album;
 use serde_json::Value;
 
 use crate::naming;
-use crate::util::created_at;
 
 /// Playlist ids of podcast episodes carry this prefix.
 pub(crate) const PODCAST_PREFIX: &str = "podcast-";
@@ -101,21 +100,6 @@ pub(crate) fn episode_artwork(resolved: &[Value]) -> (Option<String>, Option<Str
     (cover, owner)
 }
 
-/// The newest episode's title among `entries`: episode-shaped entries carry
-/// `type`, `title` and `created_at`; show entries carry neither title-bearing
-/// episode fields, so they never win.
-pub(crate) fn newest_episode_name(entries: &[Value]) -> Option<String> {
-    entries
-        .iter()
-        .filter(|e| e.get("type").and_then(|t| t.as_str()) == Some("podcast"))
-        .filter(|e| e.get("created_at").is_some())
-        .max_by(|a, b| created_at(a).cmp(created_at(b)))
-        .and_then(|e| e.get("title").and_then(|s| s.as_str()))
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-}
-
 /// One album per unique show_permlink in `entries`, skipping shows `seen`
 /// already holds, capped by the caller. Shows are albums in Nori's
 /// vocabulary: the album id uses the `show-` prefix so the album page
@@ -171,36 +155,6 @@ pub(crate) fn episode_permlinks(html: &str, permlink: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn home_cards_name_the_newest_episode() {
-        let entries = vec![
-            serde_json::json!({
-                "type": "show", "show_permlink": "Abo-Atash",
-                "show_title": "Abo Atash", "permlink": "Abo-Atash",
-            }),
-            serde_json::json!({
-                "type": "podcast", "show_permlink": "Abo-Atash",
-                "title": "Abo Atash 126", "created_at": "2024-01-05",
-            }),
-            serde_json::json!({
-                "type": "podcast", "show_permlink": "Abo-Atash",
-                "title": "Abo Atash 127", "created_at": "2024-07-29",
-            }),
-        ];
-        assert_eq!(
-            newest_episode_name(&entries).as_deref(),
-            Some("Abo Atash 127")
-        );
-    }
-
-    #[test]
-    fn show_entries_alone_have_no_episode_name() {
-        let entries = vec![serde_json::json!({
-            "type": "show", "show_title": "Abo Atash", "permlink": "Abo-Atash",
-        })];
-        assert_eq!(newest_episode_name(&entries), None);
-    }
 
     #[test]
     fn episode_artwork_comes_from_the_newest_episode() {

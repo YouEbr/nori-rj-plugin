@@ -33,3 +33,43 @@ jobs:
 
       - name: Check wasm build
         run: cargo check --target wasm32-wasip2
+
+      - name: Validate .noriplugin packages
+        run: |
+          python3 - <<'EOF'
+          import json, zipfile, hashlib, sys, os
+
+          with open('index.json') as f:
+              index = json.load(f)
+
+          errors = []
+          for plugin in index['plugins']:
+              for v in plugin['versions']:
+                  path = v['url']
+                  if not os.path.exists(path):
+                      errors.append(f"{path}: file not found")
+                      continue
+                  # SHA-256 must match index.json
+                  h = hashlib.sha256(open(path, 'rb').read()).hexdigest()
+                  if h != v['sha256']:
+                      errors.append(f"{path}: sha256 mismatch (index={v['sha256'][:12]}... actual={h[:12]}...)")
+                  # ZIP entries must use forward slashes and contain required files
+                  try:
+                      with zipfile.ZipFile(path) as z:
+                          names = z.namelist()
+                          for required in ('plugin.wasm', 'README.md', 'strings/en.toml'):
+                              if required not in names:
+                                  errors.append(f"{path}: missing entry '{required}' (found: {names})")
+                          for n in names:
+                              if '\\' in n:
+                                  errors.append(f"{path}: entry uses backslash: '{n}'")
+                  except zipfile.BadZipFile:
+                      errors.append(f"{path}: not a valid ZIP")
+
+          if errors:
+              print("PACKAGE VALIDATION FAILED:")
+              for e in errors:
+                  print(f"  - {e}")
+              sys.exit(1)
+          print("All .noriplugin packages valid.")
+          EOF

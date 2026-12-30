@@ -248,10 +248,23 @@ impl Provider for NoriRj {
                 }
                 let mut podcasts: Vec<(String, nori_plugin_sdk::types::Playlist)> = Vec::new();
                 for (_perm, entries) in by_show {
-                    let Some(show) = show_playlist(&entries[0]) else {
+                    let Some(mut show) = show_playlist(&entries[0]) else {
                         continue;
                     };
                     if seen_shows.insert(show.id.clone()) {
+                        // Use the newest episode's title as the card name,
+                        // not the show name derived from the permlink.
+                        let newest = entries
+                            .iter()
+                            .max_by_key(|e| e.get("id").and_then(|i| i.as_u64()).unwrap_or(0));
+                        if let Some(ep) = newest {
+                            if let Some(title) = ep.get("title").and_then(|t| t.as_str()) {
+                                let title = title.trim();
+                                if !title.is_empty() {
+                                    show.name = title.to_string();
+                                }
+                            }
+                        }
                         // ISO dates sort lexicographically.
                         let at = entries
                             .iter()

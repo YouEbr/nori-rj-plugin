@@ -644,23 +644,27 @@ impl Provider for NoriRj {
                             .cmp(&naming::rj_id(&a.id).parse::<u64>().unwrap_or(0))
                     });
                     // Open with the window immediately, then append older
-                    // episodes found by probing downward from the lowest
+                    // episodes found by probing downward from the highest
                     // known id, within a bounded budget; nori shows each
                     // partial answer as it arrives, so the page never waits
                     // on the whole history. A pre-populated cache (a test)
                     // skips probing: no host fetch available.
                     let was_cached = self.shows.contains_key(permlink);
                     if !was_cached {
-                        if let Some(lowest) = songs
+                        if let Some(highest) = songs
                             .iter()
                             .filter_map(|s| naming::rj_id(&s.id).parse::<u64>().ok())
-                            .min()
+                            .max()
                         {
-                            for step in 1..=40u64 {
+                            // Probe downward from the highest known id to
+                            // fill every gap between the known episodes.
+                            // Each step checks one id; episodes of other
+                            // shows are skipped.
+                            for step in 1..=80u64 {
                                 if songs.len() >= 60 {
                                     break;
                                 }
-                                let candidate = lowest.saturating_sub(step);
+                                let candidate = highest.saturating_sub(step);
                                 if candidate == 0 {
                                     break;
                                 }

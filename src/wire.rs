@@ -291,6 +291,145 @@ pub fn artist(name: &str, photo: Option<&str>, album_count: Option<u32>) -> Arti
     }
 }
 
+/// Songs and podcast episodes in RJ's full My Music response. Each library
+/// entry wraps its record in `item`; only the record belongs in Nori.
+pub fn library_songs(v: &Value) -> Vec<Song> {
+    let mut seen = std::collections::HashSet::new();
+    let mut songs = Vec::new();
+    let Some(items) = v.get("items").and_then(|i| i.as_array()) else {
+        return songs;
+    };
+    for wrapper in items {
+        let kind = wrapper.get("item_type").and_then(|t| t.as_str());
+        if kind != Some("mp3") && kind != Some("podcast") {
+            continue;
+        }
+        let Some(item) = wrapper.get("item").filter(|i| i.is_object()) else {
+            continue;
+        };
+        let parsed = if kind == Some("podcast") {
+            if !crate::podcasts::is_episode(item) {
+                continue;
+            }
+            episode(item)
+        } else {
+            song(item)
+        };
+        let Some(song) = parsed else { continue };
+        // Library responses can contain the same record more than once. Keep
+        // one song/episode per numeric RJ id, across the two id namespaces.
+        let key = format!("{}:{}", naming::is_pod(&song.id), naming::rj_id(&song.id));
+        if seen.insert(key) {
+            songs.push(song);
+        }
+    }
+    songs
+}
+
+/// One saved-album library entry. RJ's wrapper item id identifies the album
+/// for add/remove; its tracks provide the name, artist and resolvable detail.
+pub fn library_album_entry(wrapper: &Value) -> Option<nori_plugin_sdk::types::Album> {
+    if wrapper.get("item_type").and_then(|t| t.as_str()) != Some("album") {
+        return None;
+    }
+    let library_id = id_of(wrapper, "item_id")?;
+    if library_id.trim().is_empty() {
+        return None;
+    }
+    library_album(wrapper.get("item")?, &library_id)
+}
+
+/// Map a full album record from `library?full=1` to a Nori album. The id is
+/// namespaced so opening it can use RJ's `album=1` detail endpoint, and the
+/// saved library membership is a real star rather than a local-only fallback.
+pub fn library_album(v: &Value, library_id: &str) -> Option<nori_plugin_sdk::types::Album> {
+    if library_id.trim().is_empty() {
+        return None;
+    }
+    let track = v
+        .get("album_tracks")
+        .and_then(|t| t.as_array())
+        .and_then(|tracks| tracks.first());
+    let parsed = track.and_then(album).or_else(|| album(v));
+    let mut album = match parsed {
+        Some(album) => album,
+        None => {
+            let name = str_of(v, "album_name").or_else(|| str_of(v, "album_album"))?;
+            let artist = naming::pretty_artist(
+                &str_of(v, "artist")
+                    .or_else(|| str_of(v, "album_artist"))
+                    .unwrap_or_default(),
+            );
+            let song_count = num_of(v, "album_tracks_count")
+                .map(|c| c as u32)
+                .or_else(|| {
+                    v.get("album_tracks")
+                        .and_then(|t| t.as_array())
+                        .map(|tracks| tracks.len() as u32)
+                })
+                .unwrap_or(0);
+            nori_plugin_sdk::types::Album {
+                id: String::new(),
+                name,
+                artist,
+                artist_id: None,
+                cover: str_of(v, "photo").or_else(|| str_of(v, "photo_large")),
+                song_count,
+                duration: 0,
+                year: num_of(v, "release_year").map(|y| y as u32).unwrap_or(0),
+                released: None,
+                kind: None,
+                genre: None,
+                starred: false,
+                external: false,
+            }
+        }
+    };
+    if album.name.is_empty() {
+        album.name = str_of(v, "album_name")
+            .or_else(|| str_of(v, "album_album"))
+            .unwrap_or_default();
+    }
+    if album.artist.is_empty() {
+        album.artist = naming::pretty_artist(
+            &str_of(v, "artist")
+                .or_else(|| str_of(v, "album_artist"))
+                .unwrap_or_default(),
+        );
+    }
+    if album.cover.is_none() {
+        album.cover = str_of(v, "photo").or_else(|| str_of(v, "photo_large"));
+    }
+    album.id = format!("{}{library_id}", naming::LIBRARY_ALBUM_PREFIX);
+    album.starred = true;
+    Some(album)
+}
+
+/// All currently saved albums, deduplicated by their display identity. RJ can
+/// return the same album more than once when its library changes.
+pub fn library_albums(v: &Value) -> Vec<nori_plugin_sdk::types::Album> {
+    let mut seen = std::collections::HashSet::new();
+    let mut albums = Vec::new();
+    let Some(items) = v.get("items").and_then(|i| i.as_array()) else {
+        return albums;
+    };
+    for wrapper in items {
+        let Some(album) = library_album_entry(wrapper) else {
+            continue;
+        };
+        let key = format!(
+            "{}{}",
+            album.name.to_lowercase(),
+            album.artist.to_lowercase()
+        );
+        if album.name.is_empty() || !seen.insert(key) {
+            continue;
+        }
+        albums.push(album);
+    }
+    albums
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,6 +593,55 @@ mod tests {
         let items = v.get("items").and_then(|i| i.as_array()).unwrap();
         let s = song(&items[0]).expect("playlist item song");
         assert_eq!(naming::rj_id(&s.id), "160886");
+    }
+
+    #[test]
+    fn full_library_unwraps_songs_episodes_and_saved_albums() {
+        let mp3 = json!({
+            "id": 100,
+            "song": "Saved Song",
+            "artist": "Some Artist",
+            "type": "mp3"
+        });
+        let v = json!({
+            "items": [
+                { "item_type": "mp3", "item": mp3.clone() },
+                { "item_type": "mp3", "item": mp3.clone() },
+                { "item_type": "podcast", "item": {
+                    "id": 4449,
+                    "type": "podcast",
+                    "title": "Abo Atash 127",
+                    "podcast_artist": "DJ Taba",
+                    "show_permlink": "Abo-Atash",
+                    "permlink": "Abo-Atash-127"
+                } },
+                { "item_type": "album", "item_id": 155, "item": {
+                    "id": 8343,
+                    "artist": "Dariush",
+                    "album_name": "Ahay Mardome Donya",
+                    "album_tracks": [{
+                        "id": 8343,
+                        "song": "Ahay Mardome Donya",
+                        "artist": "Dariush",
+                        "album": {
+                            "id": 155,
+                            "album": "Ahay Mardome Donya",
+                            "artist": "Dariush"
+                        }
+                    }]
+                } }
+            ]
+        });
+        let songs = library_songs(&v);
+        assert_eq!(songs.len(), 2, "duplicate library rows are removed");
+        assert!(songs.iter().any(|s| !s.id.starts_with("pod-")));
+        assert!(songs.iter().any(|s| s.id.starts_with("pod-")));
+
+        let albums = library_albums(&v);
+        assert_eq!(albums.len(), 1);
+        assert!(albums[0].starred);
+        assert_eq!(albums[0].id, "library-album-155");
+        assert_eq!(albums[0].name, "Ahay Mardome Donya");
     }
 
     #[test]

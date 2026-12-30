@@ -46,6 +46,9 @@ pub(crate) struct NoriRj {
     /// Resolved show episodes (raw JSON) by show permlink, for this
     /// instance's lifetime: opening a show twice must not work twice.
     pub(crate) shows: HashMap<String, Vec<Value>>,
+    /// Full My Music response, shared by Songs, Albums and Favorites reads.
+    /// Cleared after a write so Nori never keeps a stale library page.
+    pub(crate) library: Option<Value>,
     /// Empty-credential add attempts, for the guest two-step confirmation.
     pub(crate) empty_adds: u32,
 }
@@ -94,6 +97,16 @@ impl NoriRj {
     pub(crate) fn authed(&mut self) -> Result<&mut RjClient, Error> {
         self.ensure()?;
         Ok(self.client.as_mut().expect("session set by ensure"))
+    }
+
+    /// The full My Music response, fetched once per open profile and shared
+    /// by the library reads. A write clears it in `Provider::write`.
+    pub(crate) fn library_response(&mut self) -> Result<&Value, Error> {
+        if self.library.is_none() {
+            let v = self.authed()?.library_full()?;
+            self.library = Some(v);
+        }
+        Ok(self.library.as_ref().expect("library response set"))
     }
 
     /// An anonymous client; any session cookie rides along when there is one.

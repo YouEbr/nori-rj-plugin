@@ -427,6 +427,46 @@ impl RjClient {
         })
     }
 
+    /// All My Music items with their full records.
+    pub fn library_full(&mut self) -> Result<Value, Error> {
+        self.call(
+            Method::Get,
+            "library",
+            &[("full".into(), "1".into())],
+            None,
+            true,
+        )
+    }
+
+    /// One album detail by RJ's album item id. `album=1` makes `mp3` resolve
+    /// an album id rather than requiring one of its track ids.
+    pub fn song_album(&mut self, id: &str) -> Result<Value, Error> {
+        self.call(
+            Method::Get,
+            "mp3",
+            &[("id".into(), id.into()), ("album".into(), "1".into())],
+            None,
+            false,
+        )
+    }
+
+    /// Add or remove one My Music item. RJ's web app sends the same JSON
+    /// payload to `library_add_items` / `library_remove_items`.
+    pub fn library_set(&mut self, id: &str, kind: &str, on: bool) -> Result<Value, Error> {
+        let endpoint = if on {
+            "library_add_items"
+        } else {
+            "library_remove_items"
+        };
+        self.call(
+            Method::Post,
+            endpoint,
+            &[],
+            Some(json!({ "items": [{ "item_id": id, "item_type": kind }] })),
+            true,
+        )
+    }
+
     /// The account's playlists: {mp3s:{myplaylists[]}, videos:{myplaylists[]}}.
     pub fn playlists_dash(&mut self) -> Result<Value, Error> {
         self.call(Method::Get, "playlists_dash", &[], None, true)

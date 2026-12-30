@@ -146,16 +146,20 @@ impl Provider for NoriRj {
             feed: true,
             stars: has_account,
             scrobbles: false,
-            sections: vec![
-                // No Albums section: Nori derives the Library tabs from these
-                // sections, so dropping Albums also drops the Albums tab —
-                // the user's decision was to keep "All" to favorites,
-                // artists and playlists (Radio Javan has no user albums).
-                provider::LibrarySection::Songs,
-                provider::LibrarySection::Favorites,
-                provider::LibrarySection::Artists,
-                provider::LibrarySection::Playlists,
-            ],
+            sections: {
+                let mut sections = vec![
+                    provider::LibrarySection::Songs,
+                    provider::LibrarySection::Favorites,
+                    provider::LibrarySection::Artists,
+                    provider::LibrarySection::Playlists,
+                ];
+                // RJ My Music has saved albums; Nori derives its Library tabs
+                // from these sections, so offer Albums for signed-in profiles.
+                if has_account {
+                    sections.push(provider::LibrarySection::Albums);
+                }
+                sections
+            },
             measures: false,
             // One song ahead: RJ resolves streams cheaply.
             ahead: Some(1),
@@ -170,6 +174,7 @@ impl Provider for NoriRj {
         self.ended = false;
         self.empty_adds = 0;
         self.streams.clear();
+        self.library = None;
     }
 
     fn read(&mut self, request: provider::Request) -> Result<provider::Page, Error> {
@@ -441,6 +446,25 @@ impl Provider for NoriRj {
                 }
             }
             provider::Request::Album(id) => {
+                // Albums read from RJ My Music carry their library item id.
+                // RJ resolves that id with album=1; ordinary track ids keep
+                // the original mp3?id lookup below.
+                if let Some(library_id) = id.strip_prefix(naming::LIBRARY_ALBUM_PREFIX) {
+                    let mut c = self.anon();
+                    let v = c.song_album(library_id)?;
+                    let tracks = v.get("album_tracks").and_then(|t| t.as_array()).cloned();
+                    let songs: Vec<nori_plugin_sdk::types::Song> = match tracks {
+                        Some(tracks) => tracks.iter().filter_map(wire::song).collect(),
+                        None => Vec::new(),
+                    };
+                    let mut album = wire::library_album(&v, library_id).ok_or_else(|| Error {
+                        kind: ErrorKind::NotFound,
+                        detail: "album not found".into(),
+                    })?;
+                    album.id = id;
+                    album.starred = true;
+                    return Ok(provider::Page::Album(AlbumPage { album, songs }));
+                }
                 // A show album id ("show-<permlink>") comes from a podcast
                 // episode's album_id. Resolve the show and return its
                 // episodes as an album page so "go to album" works.
@@ -573,31 +597,81 @@ impl Provider for NoriRj {
                     .unwrap_or_default();
                 Ok(provider::Page::Playlists(playlists))
             }
-            // The library's songs are the account's liked songs.
+            // Library Songs is RJ My Music, not just the heart-liked list.
+            // Full library entries carry the records Nori needs; liked songs
+            // remain the separate Favorites read below.
             provider::Request::Songs((count, offset)) => {
-                let c = self.authed()?;
-                let liked = c.liked()?;
-                let page_liked: Vec<Value> = liked
-                    .iter()
+                let v = match self.library_response() {
+                    Ok(v) => v,
+                    Err(e) if matches!(e.kind, ErrorKind::Unauthorized) => {
+                        return Ok(provider::Page::Songs(Vec::new()));
+                    }
+                    Err(e) => return Err(e),
+                };
+                let songs = wire::library_songs(v);
+                let page = songs
+                    .into_iter()
                     .skip(offset as usize)
                     .take(count as usize)
-                    .cloned()
                     .collect();
-                Ok(provider::Page::Songs(liked_songs(&page_liked)))
+                Ok(provider::Page::Songs(page))
             }
             provider::Request::Starred => {
-                let c = self.authed()?;
-                let mut liked = c.liked()?;
-                liked.extend(c.liked_podcasts().unwrap_or_default());
-                Ok(provider::Page::Songs(liked_songs(&liked)))
+                let (liked, artists): (Vec<Value>, Vec<nori_plugin_sdk::types::Artist>) = {
+                    let c = self.authed()?;
+                    let mut liked = c.liked()?;
+                    liked.extend(c.liked_podcasts().unwrap_or_default());
+                    let artists = c
+                        .artists_followed_list()
+                        .ok()
+                        .map(|v| {
+                            let mut artists = search_artists(&v);
+                            for artist in &mut artists {
+                                artist.starred = true;
+                            }
+                            artists
+                        })
+                        .unwrap_or_default();
+                    (liked, artists)
+                };
+                let albums = self
+                    .library_response()
+                    .ok()
+                    .map(wire::library_albums)
+                    .unwrap_or_default();
+                Ok(provider::Page::Found(Found {
+                    songs: liked_songs(&liked),
+                    albums,
+                    artists,
+                    playlists: Vec::new(),
+                }))
             }
             provider::Request::Artists => {
                 let c = self.authed()?;
                 let v = c.artists_followed_list()?;
-                let artists: Vec<nori_plugin_sdk::types::Artist> = search_artists(&v);
+                let mut artists: Vec<nori_plugin_sdk::types::Artist> = search_artists(&v);
+                // Every artist in this endpoint is followed by the account.
+                for artist in &mut artists {
+                    artist.starred = true;
+                }
                 Ok(provider::Page::Artists(artists))
             }
             provider::Request::Albums((_, count, offset)) => {
+                // A signed-in RJ library has its own Albums section: show the
+                // saved albums, not the whole public catalog. Guests keep the
+                // browse fallback below.
+                match self.library_response() {
+                    Ok(v) => {
+                        let albums = wire::library_albums(v)
+                            .into_iter()
+                            .skip(offset as usize)
+                            .take(count as usize)
+                            .collect();
+                        return Ok(provider::Page::Albums(albums));
+                    }
+                    Err(e) if matches!(e.kind, ErrorKind::Unauthorized) => {}
+                    Err(e) => return Err(e),
+                }
                 let mut c = self.anon();
                 // Walk whole browse pages from the offset's page, up to ten:
                 // items live across page boundaries, so one page loses them.
@@ -729,6 +803,9 @@ impl Provider for NoriRj {
     }
 
     fn write(&mut self, change: provider::Change) -> Result<(), Error> {
+        // Any star/follow/write can change My Music. Drop the shared response
+        // before the early-return write paths so the next library read refetches.
+        self.library = None;
         let c = self.authed()?;
         match change {
             provider::Change::Star((kind, id, on)) => match kind {
@@ -786,12 +863,27 @@ impl Provider for NoriRj {
                 }
                 provider::StarKind::Artist => c.follow_artist(&id, on),
                 provider::StarKind::Playlist => c.follow_playlist(&id, on),
-                provider::StarKind::Album => Err(Error {
-                    // RJ has no album-like endpoint. Unsupported lets Nori
-                    // keep the favorite on this device instead of erroring.
-                    kind: ErrorKind::Unsupported,
-                    detail: "Radio Javan keeps no album favorites".into(),
-                }),
+                provider::StarKind::Album => {
+                    // Saved-library albums use their RJ album item id. For an
+                    // ordinary track-id album, a failed library write keeps
+                    // Nori's device favorite instead of surfacing an error.
+                    let library_id = id
+                        .strip_prefix(naming::LIBRARY_ALBUM_PREFIX)
+                        .unwrap_or_else(|| naming::rj_id(&id));
+                    let v = c.library_set(library_id, "album", on)?;
+                    let saved = v
+                        .get("items")
+                        .and_then(|i| i.as_array())
+                        .is_some_and(|items| !items.is_empty());
+                    if saved || !on {
+                        Ok(())
+                    } else {
+                        Err(Error {
+                            kind: ErrorKind::Unsupported,
+                            detail: "Radio Javan could not save this album".into(),
+                        })
+                    }
+                }
             },
             // RJ has no empty playlists: the first song creates it.
             provider::Change::CreatePlaylist((name, ids)) => {
@@ -933,6 +1025,7 @@ impl Provider for NoriRj {
         self.signed_in = false;
         self.ended = false;
         self.streams.clear();
+        self.library = None;
     }
 
     fn account_picture(&mut self) -> Option<String> {
@@ -961,6 +1054,7 @@ mod tests {
             ended: false,
             empty_adds: 0,
             streams: HashMap::new(),
+            library: None,
             shows: HashMap::from([(
                 "Abo-Atash".to_string(),
                 vec![
@@ -1013,7 +1107,7 @@ mod tests {
             )
             .expect("rules");
         let sections = rules.sections;
-        assert!(!sections.contains(&provider::LibrarySection::Albums));
+        assert!(sections.contains(&provider::LibrarySection::Albums));
         assert!(sections.contains(&provider::LibrarySection::Songs));
         assert!(sections.contains(&provider::LibrarySection::Playlists));
     }

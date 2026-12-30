@@ -17,6 +17,10 @@ pub fn safe(name: &str) -> String {
 /// their show (wire::episode), and the provider opens the show as an album.
 pub const SHOW_ALBUM_PREFIX: &str = "show-";
 
+/// Album ids read from RJ's My Music library. The part after the prefix is
+/// RJ's album item id; `album=1` resolves that id to its track list.
+pub const LIBRARY_ALBUM_PREFIX: &str = "library-album-";
+
 /// Title-case a name ONLY when it is entirely lowercase: "sasy" -> "Sasy",
 /// "Sasy", "2Pac" and "DJ Mamsi" stay untouched (as `cap` in rj_download.py).
 pub fn cap(s: &str) -> String {

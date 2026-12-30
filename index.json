@@ -26,6 +26,15 @@
                         "category":  "service",
                         "versions":  [
                                          {
+                                             "version":  "0.1.0-rc.18",
+                                             "api":  10,
+                                             "released":  "2026-12-29",
+                                             "url":  "packages/nori-rj-plugin-0.1.0-rc.18.noriplugin",
+                                             "sha256":  "af8aaa855f7683b7cf52798018b137c64525565c603c8a055f0556b00f6c9e33",
+                                             "key":  "eb998b8e1f07fac57c0083b52365ae1e7331aa356752db5806ca0dc85fde69ce",
+                                             "signature":  "7500e998bca2a799372d869e6b104d4850cc8fd36ac8985f14a411b906c2b072a5ed58fef231fb862695f57585ae3345636f2ea5bcfee2a5013afdba488b870a"
+                                         },
+                                         {
                                              "version":  "0.1.0-rc.17",
                                              "api":  10,
                                              "released":  "2026-12-29",

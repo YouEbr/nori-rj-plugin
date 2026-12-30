@@ -526,6 +526,7 @@ impl Provider for NoriRj {
                     // Resolved shows are cached for this instance's lifetime.
                     // The first song is the newest episode, so playing a show
                     // plays the newest episode.
+                    #[allow(unused_variables)]
                     let started = std::time::Instant::now();
                     let (resolved, show_entry) = self.resolve_show(permlink);
                     let mut c = self.anon();

@@ -392,6 +392,48 @@ impl Provider for NoriRj {
                 }
             }
             provider::Request::Album(id) => {
+                // A show album id ("show-<permlink>") comes from a podcast
+                // episode's album_id. Resolve the show and return its
+                // episodes as an album page so "go to album" works.
+                if let Some(permlink) = id.strip_prefix(naming::SHOW_ALBUM_PREFIX) {
+                    let (resolved, show_entry) = self.resolve_show(permlink);
+                    let songs: Vec<nori_plugin_sdk::types::Song> =
+                        resolved.iter().filter_map(wire::episode).collect();
+                    // Build the album from the show's newest episode for
+                    // artwork/artist, falling back to the permlink name.
+                    let first = resolved.first();
+                    let cover = first
+                        .and_then(|e| e.get("photo_large").or_else(|| e.get("photo")))
+                        .and_then(|p| p.as_str())
+                        .map(|s| s.to_string());
+                    let artist = first
+                        .and_then(|e| e.get("podcast_artist"))
+                        .and_then(|a| a.as_str())
+                        .map(|s| naming::pretty_artist(s.trim()))
+                        .unwrap_or_default();
+                    let name = show_entry
+                        .as_ref()
+                        .and_then(|e| e.get("show_title").or_else(|| e.get("name")))
+                        .and_then(|s| s.as_str())
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| naming::cap(&permlink.replace('-', " ")));
+                    let album = nori_plugin_sdk::types::Album {
+                        id: id.clone(),
+                        name,
+                        artist,
+                        artist_id: None,
+                        cover,
+                        song_count: songs.len() as u32,
+                        duration: 0,
+                        year: 0,
+                        released: None,
+                        kind: None,
+                        genre: None,
+                        starred: false,
+                        external: false,
+                    };
+                    return Ok(provider::Page::Album(AlbumPage { album, songs }));
+                }
                 let mut c = self.anon();
                 let v = c.song(&id)?;
                 let tracks = v.get("album_tracks").and_then(|t| t.as_array()).cloned();

@@ -432,6 +432,11 @@ impl RjClient {
         self.call(Method::Get, "playlists_dash", &[], None, true)
     }
 
+    /// The account's followed artists, including names and artwork.
+    pub fn artists_followed_list(&mut self) -> Result<Value, Error> {
+        self.call(Method::Get, "artists_followed_list", &[], None, true)
+    }
+
     /// The signed-in account (followed artists under `artists`).
     pub fn own_profile(&mut self) -> Result<Value, Error> {
         self.call(Method::Get, "user_profile", &[], None, true)

@@ -52,7 +52,12 @@ pub(crate) fn search_artists(v: &Value) -> Vec<Artist> {
     }
 
     let mut artists: Vec<Artist> = Vec::new();
-    if let Some(arr) = v.get("artists").and_then(|a| a.as_array()) {
+    let entries = if v.is_array() {
+        v.as_array()
+    } else {
+        v.get("artists").and_then(|a| a.as_array())
+    };
+    if let Some(arr) = entries {
         artists = arr.iter().filter_map(from_entry).collect();
     }
     if artists.is_empty() {
@@ -136,6 +141,21 @@ mod tests {
         let artists = search_artists(&v);
         assert_eq!(artists.len(), 1);
         assert_eq!(artists[0].name, "DJ Taba");
+    }
+
+    #[test]
+    fn artist_library_accepts_raw_array_response() {
+        let v = serde_json::json!([{
+            "name": "Mansour",
+            "photo": "https://assets.rjassets.com/mansour.jpg"
+        }]);
+        let artists = search_artists(&v);
+        assert_eq!(artists.len(), 1);
+        assert_eq!(artists[0].name, "Mansour");
+        assert_eq!(
+            artists[0].cover.as_deref(),
+            Some("https://assets.rjassets.com/mansour.jpg")
+        );
     }
 
     #[test]

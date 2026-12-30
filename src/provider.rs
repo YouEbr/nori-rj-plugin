@@ -577,13 +577,13 @@ impl Provider for NoriRj {
             provider::Request::Songs((count, offset)) => {
                 let c = self.authed()?;
                 let liked = c.liked()?;
-                let songs: Vec<nori_plugin_sdk::types::Song> = liked
+                let page_liked: Vec<Value> = liked
                     .iter()
                     .skip(offset as usize)
                     .take(count as usize)
-                    .filter_map(wire::song)
+                    .cloned()
                     .collect();
-                Ok(provider::Page::Songs(songs))
+                Ok(provider::Page::Songs(liked_songs(&page_liked)))
             }
             provider::Request::Starred => {
                 let c = self.authed()?;
@@ -593,7 +593,7 @@ impl Provider for NoriRj {
             }
             provider::Request::Artists => {
                 let c = self.authed()?;
-                let v = c.own_profile()?;
+                let v = c.artists_followed_list()?;
                 let artists: Vec<nori_plugin_sdk::types::Artist> = search_artists(&v);
                 Ok(provider::Page::Artists(artists))
             }

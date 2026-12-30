@@ -23,13 +23,14 @@ that adds browsing, search, playback, likes, follows, playlists, podcasts and do
 - **Offline listening**: download songs, albums, playlists and podcasts to play offline;
   nori stores the files on your device.
 
-### Podcasts are albums
+### Podcasts are playlists
 
 The plugin interface has no podcast read, and Radio Javan exposes no bulk episode list (its
-show pages keep a rolling window). So each podcast show is represented as an **album** of its
-episodes, newest first: album ids `show-<permlink>` resolve through the show resolution, and
-episodes are songs attributed to the **DJ** (`podcast_artist`), grouped under their show album.
-Playing a show plays its newest episode.
+show pages keep a rolling window). So each podcast show is represented as a **playlist** of its
+episodes, newest first: playlist ids `podcast-show-<permlink>` resolve through the show
+resolution, and episodes are songs attributed to the **DJ** (`podcast_artist`), grouped under
+their show playlist. Playing a show plays its newest episode. Older episodes are appended as
+they are probed, so the page fills in progressively.
 
 ## Permissions
 

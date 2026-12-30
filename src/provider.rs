@@ -1,8 +1,8 @@
 //! The provider extension point: catalog browsing, search, playback, likes,
 //! follows, playlists and podcasts over the RJ API.
 //!
-//! Podcasts are represented as albums (see [`crate::podcasts`]): a show is
-//! an album of its episodes, and an episode's "go to album" opens the
+//! Podcasts are represented as playlists (see [`crate::podcasts`]): a show is
+//! a playlist of its episodes, and an episode's "go to album" opens the
 //! show as an album page.
 
 use std::collections::{HashMap, HashSet};
@@ -17,7 +17,7 @@ use crate::account::{liked_contains, liked_songs};
 use crate::api::RjClient;
 use crate::catalog::{album_key, browse_pages, merge_songs, search_artists, songs_of};
 use crate::naming;
-use crate::podcasts::{collect_show_albums, episode_artwork, show_album, PODCAST_PREFIX};
+use crate::podcasts::{collect_shows, episode_artwork, show_playlist, PODCAST_PREFIX, SHOW_PREFIX};
 use crate::util::{created_at, guest_marker, stream_url};
 use crate::wire;
 use crate::NoriRj;
@@ -200,7 +200,7 @@ impl Provider for NoriRj {
                         playlists: Vec::new(),
                     });
                 }
-                // Podcasts shelf: shows as albums (see the module docs).
+                // Podcasts shelf: shows as playlists (see the module docs).
                 // RJ lists far more shows than one browse kind carries: the
                 // kinds are unioned, deduped by show. Cards show the show
                 // name (from the show record), newest first.
@@ -238,7 +238,7 @@ impl Provider for NoriRj {
                         by_show.entry(perm).or_default().push(entry);
                     }
                 }
-                // Cache the episodes by show permlink so the album page can
+                // Cache the episodes by show permlink so the playlist page can
                 // resolve them without re-searching (the search API does not
                 // match on show_permlink reliably).
                 for (perm, entries) in &by_show {
@@ -246,9 +246,9 @@ impl Provider for NoriRj {
                         .entry(perm.clone())
                         .or_insert_with(|| entries.clone());
                 }
-                let mut podcasts: Vec<(String, nori_plugin_sdk::types::Album)> = Vec::new();
+                let mut podcasts: Vec<(String, nori_plugin_sdk::types::Playlist)> = Vec::new();
                 for (_perm, entries) in by_show {
-                    let Some(show) = show_album(&entries[0]) else {
+                    let Some(show) = show_playlist(&entries[0]) else {
                         continue;
                     };
                     if seen_shows.insert(show.id.clone()) {
@@ -263,15 +263,15 @@ impl Provider for NoriRj {
                     }
                 }
                 podcasts.sort_by(|a, b| b.0.cmp(&a.0));
-                let podcasts: Vec<nori_plugin_sdk::types::Album> =
+                let podcasts: Vec<nori_plugin_sdk::types::Playlist> =
                     podcasts.into_iter().map(|(_, p)| p).take(200).collect();
                 if !podcasts.is_empty() {
                     shelves.push(Shelf {
                         title: "Podcasts".to_string(),
                         songs: Vec::new(),
-                        albums: podcasts,
+                        albums: Vec::new(),
                         artists: Vec::new(),
-                        playlists: Vec::new(),
+                        playlists: podcasts,
                     });
                 }
                 Ok(provider::Page::Feed(shelves))
@@ -302,17 +302,32 @@ impl Provider for NoriRj {
                     merge_songs(&mut songs, &mut seen, av.get("mp3s"));
                 }
                 let mut seen_shows: HashSet<String> = HashSet::new();
-                let mut shows: Vec<nori_plugin_sdk::types::Album> = Vec::new();
-                collect_show_albums(v.get("shows"), &mut seen_shows, &mut shows);
-                collect_show_albums(v.get("podcasts"), &mut seen_shows, &mut shows);
+                let mut shows: Vec<nori_plugin_sdk::types::Playlist> = Vec::new();
+                collect_shows(v.get("shows"), &mut seen_shows, &mut shows);
+                collect_shows(v.get("podcasts"), &mut seen_shows, &mut shows);
                 if let Some(av) = &artist_v {
-                    collect_show_albums(av.get("podcasts"), &mut seen_shows, &mut shows);
+                    collect_shows(av.get("podcasts"), &mut seen_shows, &mut shows);
                 }
-                // Cache episodes by show permlink so the album page can
+                // Cache episodes by show permlink so the playlist page can
                 // resolve them without re-searching.
                 if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
                     let mut by_show: HashMap<String, Vec<Value>> = HashMap::new();
+                    let mut seen_entries: HashSet<String> = HashSet::new();
                     for entry in arr {
+                        let id_key = entry
+                            .get("id")
+                            .and_then(|i| i.as_u64())
+                            .map(|i| i.to_string())
+                            .or_else(|| {
+                                entry
+                                    .get("permlink")
+                                    .and_then(|s| s.as_str())
+                                    .map(|s| s.to_string())
+                            })
+                            .unwrap_or_default();
+                        if !id_key.is_empty() && !seen_entries.insert(id_key) {
+                            continue;
+                        }
                         if let Some(perm) = entry
                             .get("show_permlink")
                             .and_then(|s| s.as_str())
@@ -328,7 +343,7 @@ impl Provider for NoriRj {
                 }
                 let mut seen_albums: HashSet<String> = HashSet::new();
                 // Search album entries are song-shaped; keep one record per album.
-                let mut albums: Vec<nori_plugin_sdk::types::Album> = v
+                let albums: Vec<nori_plugin_sdk::types::Album> = v
                     .get("albums")
                     .and_then(|a| a.as_array())
                     .map(|arr| {
@@ -338,14 +353,13 @@ impl Provider for NoriRj {
                             .collect()
                     })
                     .unwrap_or_default();
-                // Shows are albums too: merge them into the albums list.
-                albums.extend(shows);
                 let artists: Vec<nori_plugin_sdk::types::Artist> = search_artists(&v);
-                let playlists: Vec<nori_plugin_sdk::types::Playlist> = v
+                let mut playlists: Vec<nori_plugin_sdk::types::Playlist> = v
                     .get("playlists")
                     .and_then(|a| a.as_array())
                     .map(|arr| arr.iter().filter_map(wire::playlist).collect())
                     .unwrap_or_default();
+                playlists.extend(shows);
                 Ok(provider::Page::Found(Found {
                     songs,
                     albums,
@@ -378,108 +392,6 @@ impl Provider for NoriRj {
                 }
             }
             provider::Request::Album(id) => {
-                if let Some(permlink) = id.strip_prefix(naming::SHOW_ALBUM_PREFIX) {
-                    // A show is an album in Nori's vocabulary: wire::episode
-                    // groups every track under its show name, so an episode's
-                    // "go to album" opens the show here. Resolve exactly the
-                    // way show playlists do (same window, same cache).
-                    let was_cached = self.shows.contains_key(permlink);
-                    let (resolved, show_entry) = self.resolve_show(permlink);
-                    if resolved.is_empty() {
-                        return Ok(provider::Page::None);
-                    }
-                    let mut songs: Vec<nori_plugin_sdk::types::Song> =
-                        resolved.iter().filter_map(wire::episode).collect();
-                    // The search endpoint returns a rolling window of
-                    // episodes. When we actually searched (cache was empty),
-                    // probe downward from the lowest known episode id to
-                    // pick up older ones, within a bounded budget. A cached
-                    // show (or a test) skips probing: no host fetch available.
-                    if !was_cached {
-                        let mut c = self.anon();
-                        if let Some(lowest) = songs
-                            .iter()
-                            .filter_map(|s| naming::rj_id(&s.id).parse::<u64>().ok())
-                            .min()
-                        {
-                            for step in 1..=40u64 {
-                                if songs.len() >= 60 {
-                                    break;
-                                }
-                                let candidate = lowest.saturating_sub(step);
-                                if candidate == 0 {
-                                    break;
-                                }
-                                let Ok(v) = c.podcast(&candidate.to_string()) else {
-                                    continue;
-                                };
-                                let single = match v {
-                                    Value::Array(mut a) => {
-                                        a.drain(..).next().unwrap_or(Value::Null)
-                                    }
-                                    other => other,
-                                };
-                                let same_show = single
-                                    .get("show_permlink")
-                                    .and_then(|s| s.as_str())
-                                    .is_some_and(|s| s == permlink);
-                                if !same_show {
-                                    continue;
-                                }
-                                let Some(song) = wire::episode(&single) else {
-                                    continue;
-                                };
-                                if !songs.iter().any(|s| s.id == song.id) {
-                                    songs.push(song);
-                                }
-                            }
-                        }
-                    }
-                    // Always sort newest-first by episode id, regardless of
-                    // whether probing ran.
-                    songs.sort_by(|a, b| {
-                        naming::rj_id(&b.id)
-                            .parse::<u64>()
-                            .unwrap_or(0)
-                            .cmp(&naming::rj_id(&a.id).parse::<u64>().unwrap_or(0))
-                    });
-                    let (cover, owner) = episode_artwork(&resolved);
-                    let name = show_entry
-                        .as_ref()
-                        .and_then(|e| {
-                            e.get("show_title")
-                                .or_else(|| e.get("title"))
-                                .and_then(|t| t.as_str())
-                        })
-                        .map(naming::cap)
-                        .unwrap_or_else(|| naming::cap(&permlink.replace('-', " ")));
-                    let artist = naming::pretty_artist(&owner.unwrap_or_default());
-                    let album = nori_plugin_sdk::types::Album {
-                        id: id.to_string(),
-                        name,
-                        artist: artist.clone(),
-                        artist_id: if artist.is_empty() {
-                            None
-                        } else {
-                            Some(artist)
-                        },
-                        cover: cover.or_else(|| {
-                            show_entry
-                                .as_ref()
-                                .and_then(|e| e.get("photo").and_then(|p| p.as_str()))
-                                .map(|s| s.to_string())
-                        }),
-                        song_count: songs.len() as u32,
-                        duration: 0,
-                        year: 0,
-                        released: None,
-                        kind: None,
-                        genre: None,
-                        starred: false,
-                        external: false,
-                    };
-                    return Ok(provider::Page::Album(AlbumPage { album, songs }));
-                }
                 let mut c = self.anon();
                 let v = c.song(&id)?;
                 let tracks = v.get("album_tracks").and_then(|t| t.as_array()).cloned();
@@ -606,6 +518,135 @@ impl Provider for NoriRj {
                 Ok(provider::Page::Albums(albums))
             }
             provider::Request::Playlist(id) => {
+                if let Some(permlink) = id.strip_prefix(SHOW_PREFIX) {
+                    // A show is a playlist in Nori's vocabulary. The search
+                    // endpoint's rolling window answers fast and reliably;
+                    // the show page sits behind a Cloudflare challenge plain
+                    // HTTP clients never pass, so it is only a fallback.
+                    // Resolved shows are cached for this instance's lifetime.
+                    // The first song is the newest episode, so playing a show
+                    // plays the newest episode.
+                    let started = std::time::Instant::now();
+                    let (resolved, show_entry) = self.resolve_show(permlink);
+                    let mut c = self.anon();
+                    #[cfg(not(test))]
+                    log::write(
+                        log::Level::Info,
+                        &format!(
+                            "show {permlink}: {} episode(s) in {}ms",
+                            resolved.len(),
+                            started.elapsed().as_millis()
+                        ),
+                    );
+                    let mut songs: Vec<nori_plugin_sdk::types::Song> =
+                        resolved.iter().filter_map(wire::episode).collect();
+                    // The search's own show entry carries the real title,
+                    // owner and artwork; the synthetic record only as fallback.
+                    let mut playlist =
+                        show_entry
+                            .as_ref()
+                            .and_then(show_playlist)
+                            .unwrap_or_else(|| nori_plugin_sdk::types::Playlist {
+                                id: format!("{SHOW_PREFIX}{permlink}"),
+                                name: naming::cap(&permlink.replace('-', " ")),
+                                comment: None,
+                                owner: None,
+                                song_count: None,
+                                duration: 0,
+                                cover: None,
+                                starred: None,
+                            });
+                    playlist.id = id.to_string();
+                    if playlist.cover.is_none() || playlist.owner.is_none() {
+                        let (cover, owner) = episode_artwork(&resolved);
+                        if playlist.cover.is_none() {
+                            playlist.cover = cover;
+                        }
+                        if playlist.owner.is_none() {
+                            playlist.owner = owner;
+                        }
+                    }
+                    // Always sort newest-first by episode id.
+                    songs.sort_by(|a, b| {
+                        naming::rj_id(&b.id)
+                            .parse::<u64>()
+                            .unwrap_or(0)
+                            .cmp(&naming::rj_id(&a.id).parse::<u64>().unwrap_or(0))
+                    });
+                    // Open with the window immediately, then append older
+                    // episodes found by probing downward from the lowest
+                    // known id, within a bounded budget; nori shows each
+                    // partial answer as it arrives, so the page never waits
+                    // on the whole history. A pre-populated cache (a test)
+                    // skips probing: no host fetch available.
+                    let was_cached = self.shows.contains_key(permlink);
+                    if !was_cached {
+                        if let Some(lowest) = songs
+                            .iter()
+                            .filter_map(|s| naming::rj_id(&s.id).parse::<u64>().ok())
+                            .min()
+                        {
+                            for step in 1..=40u64 {
+                                if songs.len() >= 60 {
+                                    break;
+                                }
+                                let candidate = lowest.saturating_sub(step);
+                                if candidate == 0 {
+                                    break;
+                                }
+                                let Ok(v) = c.podcast(&candidate.to_string()) else {
+                                    continue;
+                                };
+                                let single = match v {
+                                    Value::Array(mut a) => {
+                                        a.drain(..).next().unwrap_or(Value::Null)
+                                    }
+                                    other => other,
+                                };
+                                let same_show = single
+                                    .get("show_permlink")
+                                    .and_then(|s| s.as_str())
+                                    .is_some_and(|s| s == permlink);
+                                if !same_show {
+                                    continue;
+                                }
+                                let Some(song) = wire::episode(&single) else {
+                                    continue;
+                                };
+                                if !songs.iter().any(|s| s.id == song.id) {
+                                    songs.push(song);
+                                    songs.sort_by(|a, b| {
+                                        naming::rj_id(&b.id)
+                                            .parse::<u64>()
+                                            .unwrap_or(0)
+                                            .cmp(&naming::rj_id(&a.id).parse::<u64>().unwrap_or(0))
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    playlist.song_count = Some(songs.len() as u32);
+                    return Ok(provider::Page::Playlist(PlaylistPage { playlist, songs }));
+                }
+                if let Some(episode) = id.strip_prefix(PODCAST_PREFIX) {
+                    let mut c = self.anon();
+                    let v = c.podcast(naming::rj_id(episode))?;
+                    // One episode normally; an array would be a fuller answer.
+                    let items: Vec<Value> = match v {
+                        Value::Array(a) => a,
+                        _ => vec![v],
+                    };
+                    let songs: Vec<nori_plugin_sdk::types::Song> =
+                        items.iter().filter_map(wire::episode).collect();
+                    return match items.iter().find_map(show_playlist) {
+                        Some(mut playlist) => {
+                            playlist.id = id;
+                            playlist.song_count = Some(songs.len() as u32);
+                            Ok(provider::Page::Playlist(PlaylistPage { playlist, songs }))
+                        }
+                        None => Ok(provider::Page::None),
+                    };
+                }
                 let mut c = self.anon();
                 let v = c.playlist(&id)?;
                 let playlist = wire::playlist(&v).ok_or_else(|| Error {
@@ -827,8 +868,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_show_opens_as_an_album_page() {
-        // The show cache answers without a network round trip, so the album
+    fn a_show_opens_as_a_playlist_page() {
+        // The show cache answers without a network round trip, so the playlist
         // page can be exercised on the host (fetch is a host import).
         let mut p = NoriRj {
             email: String::new(),
@@ -854,17 +895,17 @@ mod tests {
                 ],
             )]),
         };
-        match p.read(provider::Request::Album("show-Abo-Atash".into())) {
-            Ok(provider::Page::Album(page)) => {
-                assert_eq!(page.album.id, "show-Abo-Atash");
-                assert_eq!(page.album.song_count, 2);
+        match p.read(provider::Request::Playlist("podcast-show-Abo-Atash".into())) {
+            Ok(provider::Page::Playlist(page)) => {
+                assert_eq!(page.playlist.id, "podcast-show-Abo-Atash");
+                assert_eq!(page.playlist.song_count, Some(2));
                 assert_eq!(page.songs.len(), 2);
                 assert!(page
                     .songs
                     .iter()
                     .all(|s| s.album_id.as_deref() == Some("show-Abo-Atash")));
             }
-            Ok(other) => panic!("expected a show album page, got {other:?}"),
+            Ok(other) => panic!("expected a show playlist page, got {other:?}"),
             Err(e) => panic!("read failed: {e:?}"),
         }
     }

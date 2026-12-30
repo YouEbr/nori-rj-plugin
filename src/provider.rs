@@ -484,11 +484,25 @@ impl Provider for NoriRj {
                     .unwrap_or_default();
                 // The artist endpoint answers its whole song list in one
                 // response; cap nothing (80 songs came back for Benyamin).
-                let top_songs: Vec<nori_plugin_sdk::types::Song> = v
+                // DJs carry their content in `podcasts` instead of `mp3s`:
+                // include those episodes as songs so the artist page is not
+                // empty for them.
+                let mut top_songs: Vec<nori_plugin_sdk::types::Song> = v
                     .get("mp3s")
                     .and_then(|a| a.as_array())
                     .map(|arr| arr.iter().filter_map(wire::song).collect())
                     .unwrap_or_default();
+                let mut seen_song_ids: HashSet<String> =
+                    top_songs.iter().map(|s| s.id.clone()).collect();
+                if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
+                    for entry in arr {
+                        if let Some(song) = wire::episode(entry) {
+                            if seen_song_ids.insert(song.id.clone()) {
+                                top_songs.push(song);
+                            }
+                        }
+                    }
+                }
                 let artist = wire::artist(&name, photo.as_deref(), Some(albums.len() as u32));
                 Ok(provider::Page::Artist(ArtistPage {
                     artist,

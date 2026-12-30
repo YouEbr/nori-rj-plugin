@@ -206,6 +206,7 @@ impl Provider for NoriRj {
                 // name (from the show record), newest first.
                 let mut seen_shows: HashSet<String> = HashSet::new();
                 let mut by_show: HashMap<String, Vec<Value>> = HashMap::new();
+                let mut seen_entries: HashSet<String> = HashSet::new();
                 for kind in ["shows", "popular", "featured", "talk"] {
                     for entry in browse_pages(&mut c, "podcasts", kind, 10) {
                         let perm = entry
@@ -215,9 +216,26 @@ impl Provider for NoriRj {
                             .unwrap_or("")
                             .trim()
                             .to_string();
-                        if !perm.is_empty() {
-                            by_show.entry(perm).or_default().push(entry);
+                        if perm.is_empty() {
+                            continue;
                         }
+                        // Deduplicate by episode id: the same episode can
+                        // appear in multiple browse kinds.
+                        let id_key = entry
+                            .get("id")
+                            .and_then(|i| i.as_u64())
+                            .map(|i| i.to_string())
+                            .or_else(|| {
+                                entry
+                                    .get("permlink")
+                                    .and_then(|s| s.as_str())
+                                    .map(|s| s.to_string())
+                            })
+                            .unwrap_or_default();
+                        if !id_key.is_empty() && !seen_entries.insert(id_key) {
+                            continue;
+                        }
+                        by_show.entry(perm).or_default().push(entry);
                     }
                 }
                 // Cache the episodes by show permlink so the album page can
@@ -416,13 +434,15 @@ impl Provider for NoriRj {
                                 }
                             }
                         }
-                        songs.sort_by(|a, b| {
-                            naming::rj_id(&b.id)
-                                .parse::<u64>()
-                                .unwrap_or(0)
-                                .cmp(&naming::rj_id(&a.id).parse::<u64>().unwrap_or(0))
-                        });
                     }
+                    // Always sort newest-first by episode id, regardless of
+                    // whether probing ran.
+                    songs.sort_by(|a, b| {
+                        naming::rj_id(&b.id)
+                            .parse::<u64>()
+                            .unwrap_or(0)
+                            .cmp(&naming::rj_id(&a.id).parse::<u64>().unwrap_or(0))
+                    });
                     let (cover, owner) = episode_artwork(&resolved);
                     let name = show_entry
                         .as_ref()

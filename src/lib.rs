@@ -116,9 +116,19 @@ impl NoriRj {
                     .and_then(|a| a.as_array())
                     .and_then(|a| a.first().cloned());
                 // A standalone mix carries an empty show_permlink and IS its
-                // own show: accept its own permlink too.
+                // own show: accept its own permlink too. Only episode
+                // entries (type "podcast") are included — show entries
+                // (type "show") carry the show name as title and would
+                // produce a song titled after the show.
                 if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
                     for entry in arr {
+                        let is_episode = entry
+                            .get("type")
+                            .and_then(|t| t.as_str())
+                            .is_some_and(|t| t == "podcast");
+                        if !is_episode {
+                            continue;
+                        }
                         let same_show = entry
                             .get("show_permlink")
                             .and_then(|s| s.as_str())

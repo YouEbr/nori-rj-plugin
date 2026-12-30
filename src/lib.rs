@@ -106,7 +106,21 @@ impl NoriRj {
     /// fallback when search returns no episodes for the show.
     pub(crate) fn resolve_show(&mut self, permlink: &str) -> (Vec<Value>, Option<Value>) {
         let mut c = self.anon();
-        let mut resolved: Vec<Value> = self.shows.get(permlink).cloned().unwrap_or_default();
+        // Filter cached entries to episodes only — the home feed caches
+        // show entries (type "show") alongside episodes, and show entries
+        // carry the show name as title.
+        let mut resolved: Vec<Value> = self
+            .shows
+            .get(permlink)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| {
+                e.get("type")
+                    .and_then(|t| t.as_str())
+                    .is_some_and(|t| t == "podcast")
+            })
+            .collect();
         let mut show_entry: Option<Value> = None;
         if resolved.is_empty() {
             let query = permlink.replace('-', " ");

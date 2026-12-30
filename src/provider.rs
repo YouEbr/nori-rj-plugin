@@ -240,11 +240,21 @@ impl Provider for NoriRj {
                 }
                 // Cache the episodes by show permlink so the playlist page can
                 // resolve them without re-searching (the search API does not
-                // match on show_permlink reliably).
+                // match on show_permlink reliably). Only cache episode entries
+                // (type "podcast") — show entries carry the show name as title.
                 for (perm, entries) in &by_show {
-                    self.shows
-                        .entry(perm.clone())
-                        .or_insert_with(|| entries.clone());
+                    let episodes: Vec<Value> = entries
+                        .iter()
+                        .filter(|e| {
+                            e.get("type")
+                                .and_then(|t| t.as_str())
+                                .is_some_and(|t| t == "podcast")
+                        })
+                        .cloned()
+                        .collect();
+                    if !episodes.is_empty() {
+                        self.shows.entry(perm.clone()).or_insert_with(|| episodes);
+                    }
                 }
                 let mut podcasts: Vec<(String, nori_plugin_sdk::types::Playlist)> = Vec::new();
                 for (_perm, entries) in by_show {
@@ -598,6 +608,7 @@ impl Provider for NoriRj {
                     #[allow(unused_variables)]
                     let started = std::time::Instant::now();
                     let (resolved, show_entry) = self.resolve_show(permlink);
+                    #[allow(unused_variables, unused_mut)]
                     let mut c = self.anon();
                     #[cfg(not(test))]
                     log::write(
@@ -647,10 +658,10 @@ impl Provider for NoriRj {
                     // episodes found by probing downward from the highest
                     // known id, within a bounded budget; nori shows each
                     // partial answer as it arrives, so the page never waits
-                    // on the whole history. A pre-populated cache (a test)
-                    // skips probing: no host fetch available.
-                    let was_cached = self.shows.contains_key(permlink);
-                    if !was_cached {
+                    // on the whole history. Probing is skipped in tests
+                    // (no host fetch available).
+                    #[cfg(not(test))]
+                    {
                         if let Some(highest) = songs
                             .iter()
                             .filter_map(|s| naming::rj_id(&s.id).parse::<u64>().ok())
@@ -960,11 +971,13 @@ mod tests {
                         "id": 4449, "title": "Abo Atash 127", "podcast_artist": "DJ Taba",
                         "show_title": "Abo Atash", "show_permlink": "Abo-Atash",
                         "permlink": "Abo-Atash-127", "created_at": "2024-07-29",
+                        "type": "podcast",
                     }),
                     serde_json::json!({
                         "id": 4134, "title": "Abo Atash 126", "podcast_artist": "DJ Taba",
                         "show_title": "Abo Atash", "show_permlink": "Abo-Atash",
                         "permlink": "Abo-Atash-126", "created_at": "2024-01-05",
+                        "type": "podcast",
                     }),
                 ],
             )]),

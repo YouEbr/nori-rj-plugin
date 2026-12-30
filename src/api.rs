@@ -418,6 +418,15 @@ impl RjClient {
         })
     }
 
+    /// The account's liked podcast episodes, when RJ exposes that list.
+    pub fn liked_podcasts(&mut self) -> Result<Vec<Value>, Error> {
+        let v = self.call(Method::Get, "podcasts_liked", &[], None, true)?;
+        Ok(match v {
+            Value::Array(a) => a,
+            _ => Vec::new(),
+        })
+    }
+
     /// The account's playlists: {mp3s:{myplaylists[]}, videos:{myplaylists[]}}.
     pub fn playlists_dash(&mut self) -> Result<Value, Error> {
         self.call(Method::Get, "playlists_dash", &[], None, true)

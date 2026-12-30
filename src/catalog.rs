@@ -31,24 +31,40 @@ pub(crate) fn browse_pages(c: &mut RjClient, endpoint: &str, kind: &str, pages: 
 /// Search artist entries carry a name and a photo; map them to records with
 /// artwork instead of bare names.
 pub(crate) fn search_artists(v: &Value) -> Vec<Artist> {
-    v.get("artists")
-        .and_then(|a| a.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|e| {
-                    let name = e
-                        .get("name")
-                        .or_else(|| e.get("query"))
-                        .and_then(|s| s.as_str())?;
-                    let photo = e
-                        .get("photo")
-                        .or_else(|| e.get("thumbnail"))
-                        .and_then(|s| s.as_str());
-                    Some(wire::artist(name, photo, None))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    fn from_entry(e: &Value) -> Option<Artist> {
+        if let Some(name) = e.as_str() {
+            let name = name.trim();
+            if name.is_empty() {
+                return None;
+            }
+            return Some(wire::artist(name, None, None));
+        }
+        let name = e
+            .get("name")
+            .or_else(|| e.get("query"))
+            .or_else(|| e.get("artist"))
+            .and_then(|s| s.as_str())?;
+        let photo = e
+            .get("photo")
+            .or_else(|| e.get("thumbnail"))
+            .and_then(|s| s.as_str());
+        Some(wire::artist(name, photo, None))
+    }
+
+    let mut artists: Vec<Artist> = Vec::new();
+    if let Some(arr) = v.get("artists").and_then(|a| a.as_array()) {
+        artists = arr.iter().filter_map(from_entry).collect();
+    }
+    if artists.is_empty() {
+        if let Some(names) = v.get("artists_name").and_then(|a| a.as_array()) {
+            artists = names
+                .iter()
+                .filter_map(|e| e.as_str())
+                .map(|name| wire::artist(name, None, None))
+                .collect();
+        }
+    }
+    artists
 }
 
 /// The dedupe key of an album record: name and artist lowercased. Track ids
@@ -112,6 +128,14 @@ mod tests {
             artists[0].image_url.as_deref(),
             Some("https://assets.rjassets.com/dj-taba.jpg")
         );
+    }
+
+    #[test]
+    fn artist_library_accepts_plain_names() {
+        let v = serde_json::json!({ "artists_name": ["DJ Taba"] });
+        let artists = search_artists(&v);
+        assert_eq!(artists.len(), 1);
+        assert_eq!(artists[0].name, "DJ Taba");
     }
 
     #[test]

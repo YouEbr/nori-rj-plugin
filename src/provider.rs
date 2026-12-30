@@ -587,7 +587,8 @@ impl Provider for NoriRj {
             }
             provider::Request::Starred => {
                 let c = self.authed()?;
-                let liked = c.liked()?;
+                let mut liked = c.liked()?;
+                liked.extend(c.liked_podcasts().unwrap_or_default());
                 Ok(provider::Page::Songs(liked_songs(&liked)))
             }
             provider::Request::Artists => {
@@ -786,8 +787,10 @@ impl Provider for NoriRj {
                 provider::StarKind::Artist => c.follow_artist(&id, on),
                 provider::StarKind::Playlist => c.follow_playlist(&id, on),
                 provider::StarKind::Album => Err(Error {
-                    kind: ErrorKind::Refused,
-                    detail: "albums cannot be favorited on Radio Javan".into(),
+                    // RJ has no album-like endpoint. Unsupported lets Nori
+                    // keep the favorite on this device instead of erroring.
+                    kind: ErrorKind::Unsupported,
+                    detail: "Radio Javan keeps no album favorites".into(),
                 }),
             },
             // RJ has no empty playlists: the first song creates it.

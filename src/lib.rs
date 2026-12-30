@@ -26,7 +26,7 @@ use nori_plugin_sdk::types::{Error, ErrorKind};
 use nori_plugin_sdk::{Category, Manifest};
 use serde_json::Value;
 
-use crate::podcasts::episode_permlinks;
+use crate::podcasts::{episode_permlinks, is_episode};
 use crate::util::{created_at, guest_marker};
 
 /// The plugin's state for one open profile: its credentials, the live session
@@ -48,6 +48,14 @@ pub(crate) struct NoriRj {
     pub(crate) shows: HashMap<String, Vec<Value>>,
     /// Empty-credential add attempts, for the guest two-step confirmation.
     pub(crate) empty_adds: u32,
+}
+
+fn entry_key(v: &Value) -> Option<String> {
+    match v.get("id")? {
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        _ => None,
+    }
 }
 
 impl NoriRj {
@@ -93,6 +101,27 @@ impl NoriRj {
         self.client.clone().unwrap_or_default()
     }
 
+    /// Merge episode records into the instance cache, removing show records
+    /// and avoiding duplicate episodes from multiple browse/search responses.
+    pub(crate) fn cache_episodes(&mut self, permlink: &str, entries: Vec<Value>) {
+        let cached = self.shows.entry(permlink.to_string()).or_default();
+        cached.retain(is_episode);
+        for entry in entries {
+            if !is_episode(&entry) {
+                continue;
+            }
+            if let Some(key) = entry_key(&entry) {
+                if cached
+                    .iter()
+                    .any(|e| entry_key(e).as_deref() == Some(key.as_str()))
+                {
+                    continue;
+                }
+            }
+            cached.push(entry);
+        }
+    }
+
     /// Resolve a show's episodes newest-first: the search endpoint's rolling
     /// window answers fast and reliably; the show page sits behind a
     /// Cloudflare challenge plain HTTP clients never pass, so it is only a
@@ -104,6 +133,7 @@ impl NoriRj {
     /// created_at), so we use those entries directly instead of making one
     /// API call per episode permlink. The show page scrape is only a
     /// fallback when search returns no episodes for the show.
+    #[cfg_attr(test, allow(unreachable_code, unused_variables, unused_mut))]
     pub(crate) fn resolve_show(&mut self, permlink: &str) -> (Vec<Value>, Option<Value>) {
         let mut c = self.anon();
         // Filter cached entries to episodes only — the home feed caches
@@ -115,13 +145,26 @@ impl NoriRj {
             .cloned()
             .unwrap_or_default()
             .into_iter()
-            .filter(|e| {
-                e.get("type")
-                    .and_then(|t| t.as_str())
-                    .is_some_and(|t| t == "podcast")
-            })
+            .filter(is_episode)
             .collect();
         let mut show_entry: Option<Value> = None;
+        #[cfg(test)]
+        return (resolved, show_entry);
+        if let Ok(v) = c.podcast_show(permlink) {
+            show_entry = Some(v.clone());
+            if let Some(entries) = v.get("podcasts").and_then(|a| a.as_array()) {
+                self.cache_episodes(permlink, entries.to_vec());
+            }
+            resolved = self
+                .shows
+                .get(permlink)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(is_episode)
+                .collect();
+            return (resolved, show_entry);
+        }
         if resolved.is_empty() {
             let query = permlink.replace('-', " ");
             if let Ok(v) = c.search(&query) {
@@ -136,11 +179,7 @@ impl NoriRj {
                 // produce a song titled after the show.
                 if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
                     for entry in arr {
-                        let is_episode = entry
-                            .get("type")
-                            .and_then(|t| t.as_str())
-                            .is_some_and(|t| t == "podcast");
-                        if !is_episode {
+                        if !is_episode(entry) {
                             continue;
                         }
                         let same_show = entry

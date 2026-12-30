@@ -386,6 +386,18 @@ impl RjClient {
         )
     }
 
+    /// A show record and its episode list. This endpoint returns the show
+    /// metadata and the rolling episode window without per-ID probing.
+    pub fn podcast_show(&mut self, permlink: &str) -> Result<Value, Error> {
+        self.call(
+            Method::Get,
+            "podcast_show",
+            &[("id".into(), permlink.into())],
+            None,
+            false,
+        )
+    }
+
     /// A playlist with its items (`item` values feed item removal).
     pub fn playlist(&mut self, id: &str) -> Result<Value, Error> {
         self.call(

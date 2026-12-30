@@ -17,10 +17,32 @@ use crate::account::{liked_contains, liked_songs};
 use crate::api::RjClient;
 use crate::catalog::{album_key, browse_pages, merge_songs, search_artists, songs_of};
 use crate::naming;
-use crate::podcasts::{collect_shows, episode_artwork, show_playlist, PODCAST_PREFIX, SHOW_PREFIX};
+use crate::podcasts::{
+    collect_shows, episode_artwork, is_episode, show_playlist, PODCAST_PREFIX, SHOW_PREFIX,
+};
 use crate::util::{created_at, guest_marker, stream_url};
 use crate::wire;
 use crate::NoriRj;
+
+#[cfg(not(test))]
+fn playlist_page(
+    playlist: &nori_plugin_sdk::types::Playlist,
+    songs: Vec<nori_plugin_sdk::types::Song>,
+) -> PlaylistPage {
+    PlaylistPage {
+        playlist: nori_plugin_sdk::types::Playlist {
+            id: playlist.id.clone(),
+            name: playlist.name.clone(),
+            comment: playlist.comment.clone(),
+            owner: playlist.owner.clone(),
+            song_count: playlist.song_count,
+            duration: playlist.duration,
+            cover: playlist.cover.clone(),
+            starred: playlist.starred,
+        },
+        songs,
+    }
+}
 
 impl Provider for NoriRj {
     fn info(&mut self) -> Option<provider::ProviderInfo> {
@@ -243,22 +265,22 @@ impl Provider for NoriRj {
                 // match on show_permlink reliably). Only cache episode entries
                 // (type "podcast") — show entries carry the show name as title.
                 for (perm, entries) in &by_show {
-                    let episodes: Vec<Value> = entries
-                        .iter()
-                        .filter(|e| {
-                            e.get("type")
-                                .and_then(|t| t.as_str())
-                                .is_some_and(|t| t == "podcast")
-                        })
-                        .cloned()
-                        .collect();
-                    if !episodes.is_empty() {
-                        self.shows.entry(perm.clone()).or_insert_with(|| episodes);
-                    }
+                    let episodes = entries.iter().filter(|e| is_episode(e)).cloned().collect();
+                    self.cache_episodes(perm.as_str(), episodes);
                 }
                 let mut podcasts: Vec<(String, nori_plugin_sdk::types::Playlist)> = Vec::new();
                 for (_perm, entries) in by_show {
-                    let Some(mut show) = show_playlist(&entries[0]) else {
+                    let show = entries
+                        .iter()
+                        .find_map(|e| {
+                            if is_episode(e) {
+                                None
+                            } else {
+                                show_playlist(e)
+                            }
+                        })
+                        .or_else(|| entries.first().and_then(show_playlist));
+                    let Some(mut show) = show else {
                         continue;
                     };
                     if seen_shows.insert(show.id.clone()) {
@@ -266,6 +288,7 @@ impl Provider for NoriRj {
                         // not the show name derived from the permlink.
                         let newest = entries
                             .iter()
+                            .filter(|e| is_episode(e))
                             .max_by_key(|e| e.get("id").and_then(|i| i.as_u64()).unwrap_or(0));
                         if let Some(ep) = newest {
                             if let Some(title) = ep.get("title").and_then(|t| t.as_str()) {
@@ -309,6 +332,9 @@ impl Provider for NoriRj {
                 // album. Deduplicated by id against the mp3s above.
                 if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
                     for entry in arr {
+                        if !is_episode(entry) {
+                            continue;
+                        }
                         if let Some(song) = wire::episode(entry) {
                             if seen.insert(song.id.clone()) {
                                 songs.push(song);
@@ -361,7 +387,7 @@ impl Provider for NoriRj {
                         }
                     }
                     for (perm, entries) in by_show {
-                        self.shows.entry(perm).or_insert_with(|| entries.clone());
+                        self.cache_episodes(perm.as_str(), entries);
                     }
                 }
                 let mut seen_albums: HashSet<String> = HashSet::new();
@@ -519,6 +545,9 @@ impl Provider for NoriRj {
                     top_songs.iter().map(|s| s.id.clone()).collect();
                 if let Some(arr) = v.get("podcasts").and_then(|a| a.as_array()) {
                     for entry in arr {
+                        if !is_episode(entry) {
+                            continue;
+                        }
                         if let Some(song) = wire::episode(entry) {
                             if seen_song_ids.insert(song.id.clone()) {
                                 top_songs.push(song);
@@ -654,61 +683,14 @@ impl Provider for NoriRj {
                             .unwrap_or(0)
                             .cmp(&naming::rj_id(&a.id).parse::<u64>().unwrap_or(0))
                     });
-                    // Open with the window immediately, then append older
-                    // episodes found by probing downward from the highest
-                    // known id, within a bounded budget; nori shows each
-                    // partial answer as it arrives, so the page never waits
-                    // on the whole history. Probing is skipped in tests
-                    // (no host fetch available).
+                    // Show a small initial page, then return the complete
+                    // episode list supplied by podcast_show. No ID probing.
                     #[cfg(not(test))]
                     {
-                        if let Some(highest) = songs
-                            .iter()
-                            .filter_map(|s| naming::rj_id(&s.id).parse::<u64>().ok())
-                            .max()
-                        {
-                            // Probe downward from the highest known id to
-                            // fill every gap between the known episodes.
-                            // Each step checks one id; episodes of other
-                            // shows are skipped.
-                            for step in 1..=80u64 {
-                                if songs.len() >= 60 {
-                                    break;
-                                }
-                                let candidate = highest.saturating_sub(step);
-                                if candidate == 0 {
-                                    break;
-                                }
-                                let Ok(v) = c.podcast(&candidate.to_string()) else {
-                                    continue;
-                                };
-                                let single = match v {
-                                    Value::Array(mut a) => {
-                                        a.drain(..).next().unwrap_or(Value::Null)
-                                    }
-                                    other => other,
-                                };
-                                let same_show = single
-                                    .get("show_permlink")
-                                    .and_then(|s| s.as_str())
-                                    .is_some_and(|s| s == permlink);
-                                if !same_show {
-                                    continue;
-                                }
-                                let Some(song) = wire::episode(&single) else {
-                                    continue;
-                                };
-                                if !songs.iter().any(|s| s.id == song.id) {
-                                    songs.push(song);
-                                    songs.sort_by(|a, b| {
-                                        naming::rj_id(&b.id)
-                                            .parse::<u64>()
-                                            .unwrap_or(0)
-                                            .cmp(&naming::rj_id(&a.id).parse::<u64>().unwrap_or(0))
-                                    });
-                                }
-                            }
-                        }
+                        let initial_songs: Vec<nori_plugin_sdk::types::Song> =
+                            songs.iter().take(10).cloned().collect();
+                        let initial = playlist_page(&playlist, initial_songs);
+                        nori_plugin_sdk::parts::show_playlist(&initial);
                     }
                     playlist.song_count = Some(songs.len() as u32);
                     return Ok(provider::Page::Playlist(PlaylistPage { playlist, songs }));
@@ -767,16 +749,28 @@ impl Provider for NoriRj {
                     }
                     match c.vote_set(&song_id, vote_kind, true) {
                         Ok(v) if v.get("success").and_then(|s| s.as_bool()) == Some(true) => {
-                            // A fast back-to-back star can miss while the
-                            // session rotates: verify against the liked list
-                            // and retry once before falling back to the
-                            // device-stored favorite.
-                            if liked_contains(&c.liked()?, &song_id) {
+                            // Podcast likes are not in mp3s_liked, so a
+                            // successful podcast vote is already complete.
+                            if pod {
                                 return Ok(());
                             }
-                            c.vote_set(&song_id, vote_kind, true)?;
-                            if liked_contains(&c.liked()?, &song_id) {
+                            // Verification is best-effort: a failed read must
+                            // not discard Nori's device-stored favorite.
+                            let verified = c
+                                .liked()
+                                .ok()
+                                .is_some_and(|liked| liked_contains(&liked, &song_id));
+                            if verified {
                                 return Ok(());
+                            }
+                            if c.vote_set(&song_id, vote_kind, true).is_ok() {
+                                let verified = c
+                                    .liked()
+                                    .ok()
+                                    .is_some_and(|liked| liked_contains(&liked, &song_id));
+                                if verified {
+                                    return Ok(());
+                                }
                             }
                             Err(Error {
                                 kind: ErrorKind::Unsupported,

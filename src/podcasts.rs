@@ -22,6 +22,51 @@ pub(crate) const PODCAST_PREFIX: &str = "podcast-";
 /// the show's permlink.
 pub(crate) const SHOW_PREFIX: &str = "podcast-show-";
 
+/// Whether a podcast entry is an episode rather than a show record.
+///
+/// RJ uses `type: "podcast"` for both. Show records carry the show permlink
+/// in both `permlink` and `show_permlink` (and usually a `show_title`), while
+/// episode records have an episode permlink and a separate `show_permlink`.
+pub(crate) fn is_episode(entry: &Value) -> bool {
+    if entry.get("type").and_then(|t| t.as_str()) != Some("podcast") {
+        return false;
+    }
+
+    let field = |key: &str| {
+        entry
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
+    let permlink = field("permlink");
+    let show_permlink = field("show_permlink");
+    let show_title = field("show_title");
+    let title = field("title").or_else(|| field("name"));
+
+    let has_permlink = permlink.is_some();
+    let has_show_permlink = show_permlink.is_some();
+    let same_slug = match (permlink, show_permlink) {
+        (Some(permlink), Some(show_permlink)) => permlink.eq_ignore_ascii_case(show_permlink),
+        _ => false,
+    };
+    if same_slug {
+        return false;
+    }
+    if let (Some(show_title), Some(title)) = (show_title, title) {
+        if title.eq_ignore_ascii_case(show_title) {
+            return false;
+        }
+    }
+
+    // A record needs at least one permlink and an episode title. Show
+    // records are filtered above by their matching slugs or show title.
+    if !has_permlink && !has_show_permlink {
+        return false;
+    }
+    title.is_some()
+}
+
 /// A show playlist record from a search `shows` or `podcasts` entry: one
 /// playlist per show, never one per episode.
 ///
@@ -30,8 +75,8 @@ pub(crate) const SHOW_PREFIX: &str = "podcast-show-";
 /// the name is derived from `show_permlink` — never from the episode's
 /// own `title`, which would name the playlist after the episode.
 pub(crate) fn show_playlist(entry: &Value) -> Option<Playlist> {
-    let is_episode = entry.get("type").and_then(|t| t.as_str()) == Some("podcast");
-    let permlink = if is_episode {
+    let episode_entry = is_episode(entry);
+    let permlink = if episode_entry {
         entry
             .get("show_permlink")
             .and_then(|s| s.as_str())
@@ -47,13 +92,14 @@ pub(crate) fn show_playlist(entry: &Value) -> Option<Playlist> {
             .filter(|s| !s.is_empty())?
             .to_string()
     };
-    let name = if is_episode {
+    let name = if episode_entry {
         // Episode entries: derive the show name from show_permlink.
         naming::cap(&permlink.replace('-', " "))
     } else {
         entry
             .get("show_title")
             .or_else(|| entry.get("name"))
+            .or_else(|| entry.get("title"))
             .and_then(|s| s.as_str())
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
@@ -196,5 +242,28 @@ mod tests {
         // A second pass adds nothing: the same shows arrive twice in search.
         collect_shows(Some(&entries), &mut seen, &mut shows);
         assert_eq!(shows.len(), 2);
+    }
+
+    #[test]
+    fn distinguishes_show_records_from_episode_records() {
+        fn fixture(name: &str) -> Value {
+            let path = format!("{}/tests/fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
+            let mut raw = std::fs::read(path).unwrap();
+            if raw.starts_with(&[0xEF, 0xBB, 0xBF]) {
+                raw = raw[3..].to_vec();
+            }
+            serde_json::from_slice(&raw).unwrap()
+        }
+        let shows: Value = fixture("browse_podcast_shows");
+        let episodes: Value = fixture("browse_podcast_trending");
+        assert!(!is_episode(&shows[0]));
+        assert!(is_episode(&episodes[0]));
+
+        let incomplete_episode = serde_json::json!({
+            "type": "podcast",
+            "show_permlink": "Abo-Atash",
+            "title": "Abo Atash 126"
+        });
+        assert!(is_episode(&incomplete_episode));
     }
 }

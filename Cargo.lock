@@ -188,7 +188,7 @@ dependencies = [
 
 [[package]]
 name = "nori-rj-plugin"
-version = "0.1.0-rc.18"
+version = "0.1.0-rc.19"
 dependencies = [
  "nori-plugin-sdk",
  "serde_json",

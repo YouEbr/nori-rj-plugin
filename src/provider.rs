@@ -44,6 +44,41 @@ fn playlist_page(
     }
 }
 
+/// Duplicate browse episodes are skipped, but show records must not consume
+/// the episode id: RJ gives a show and its latest episode the same numeric id.
+fn skip_duplicate_episode(entry: &Value, seen: &mut HashSet<String>) -> bool {
+    if !is_episode(entry) {
+        return false;
+    }
+    let id_key = entry
+        .get("id")
+        .and_then(|i| i.as_u64())
+        .map(|i| i.to_string())
+        .or_else(|| {
+            entry
+                .get("permlink")
+                .and_then(|s| s.as_str())
+                .map(|s| s.to_string())
+        })
+        .unwrap_or_default();
+    !id_key.is_empty() && !seen.insert(id_key)
+}
+
+/// The newest episode title for a landing-page card. RJ's numeric ids increase
+/// with episode chronology; episode numbers themselves are not ids.
+fn newest_episode_title(entries: &[Value]) -> Option<String> {
+    let newest = entries
+        .iter()
+        .filter(|e| is_episode(e))
+        .max_by_key(|e| e.get("id").and_then(|i| i.as_u64()).unwrap_or(0))?;
+    let title = newest.get("title")?.as_str()?.trim();
+    if title.is_empty() {
+        None
+    } else {
+        Some(title.to_string())
+    }
+}
+
 impl Provider for NoriRj {
     fn info(&mut self) -> Option<provider::ProviderInfo> {
         Some(provider::ProviderInfo {
@@ -246,20 +281,10 @@ impl Provider for NoriRj {
                         if perm.is_empty() {
                             continue;
                         }
-                        // Deduplicate by episode id: the same episode can
-                        // appear in multiple browse kinds.
-                        let id_key = entry
-                            .get("id")
-                            .and_then(|i| i.as_u64())
-                            .map(|i| i.to_string())
-                            .or_else(|| {
-                                entry
-                                    .get("permlink")
-                                    .and_then(|s| s.as_str())
-                                    .map(|s| s.to_string())
-                            })
-                            .unwrap_or_default();
-                        if !id_key.is_empty() && !seen_entries.insert(id_key) {
+                        // Deduplicate episodes across browse kinds. Show
+                        // records share ids with episodes and must not dedupe
+                        // them away.
+                        if skip_duplicate_episode(&entry, &mut seen_entries) {
                             continue;
                         }
                         by_show.entry(perm).or_default().push(entry);
@@ -289,19 +314,8 @@ impl Provider for NoriRj {
                         continue;
                     };
                     if seen_shows.insert(show.id.clone()) {
-                        // Use the newest episode's title as the card name,
-                        // not the show name derived from the permlink.
-                        let newest = entries
-                            .iter()
-                            .filter(|e| is_episode(e))
-                            .max_by_key(|e| e.get("id").and_then(|i| i.as_u64()).unwrap_or(0));
-                        if let Some(ep) = newest {
-                            if let Some(title) = ep.get("title").and_then(|t| t.as_str()) {
-                                let title = title.trim();
-                                if !title.is_empty() {
-                                    show.name = title.to_string();
-                                }
-                            }
+                        if let Some(title) = newest_episode_title(&entries) {
+                            show.name = title;
                         }
                         // ISO dates sort lexicographically.
                         let at = entries
@@ -368,18 +382,7 @@ impl Provider for NoriRj {
                     let mut by_show: HashMap<String, Vec<Value>> = HashMap::new();
                     let mut seen_entries: HashSet<String> = HashSet::new();
                     for entry in arr {
-                        let id_key = entry
-                            .get("id")
-                            .and_then(|i| i.as_u64())
-                            .map(|i| i.to_string())
-                            .or_else(|| {
-                                entry
-                                    .get("permlink")
-                                    .and_then(|s| s.as_str())
-                                    .map(|s| s.to_string())
-                            })
-                            .unwrap_or_default();
-                        if !id_key.is_empty() && !seen_entries.insert(id_key) {
+                        if !is_episode(entry) || skip_duplicate_episode(entry, &mut seen_entries) {
                             continue;
                         }
                         if let Some(perm) = entry
@@ -1041,6 +1044,34 @@ impl Provider for NoriRj {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shelf_keeps_latest_episode_when_show_shares_its_id() {
+        let show = serde_json::json!({
+            "id": 5564, "title": "Del", "type": "podcast",
+            "show_permlink": "Del", "permlink": "Del",
+            "created_at": "2026-12-09T11:30:00-05:00",
+        });
+        let latest = serde_json::json!({
+            "id": 5564, "title": "Del 6", "type": "podcast",
+            "show_permlink": "Del", "permlink": "Del-6",
+            "created_at": "2026-12-09T11:30:00-05:00",
+        });
+        let older = serde_json::json!({
+            "id": 5211, "title": "Del 5", "type": "podcast",
+            "show_permlink": "Del", "permlink": "Del-5",
+            "created_at": "2025-12-16T00:00:00-05:00",
+        });
+        let mut seen = HashSet::new();
+        assert!(!skip_duplicate_episode(&show, &mut seen));
+        assert!(!skip_duplicate_episode(&latest, &mut seen));
+        assert!(skip_duplicate_episode(&latest, &mut seen));
+        assert!(!skip_duplicate_episode(&older, &mut seen));
+        assert_eq!(
+            newest_episode_title(&[show, older, latest]).as_deref(),
+            Some("Del 6")
+        );
+    }
 
     #[test]
     fn a_show_opens_as_a_playlist_page() {

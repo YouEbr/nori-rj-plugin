@@ -1,5 +1,12 @@
 # nori-rj-plugin — Agent Instructions
 
+## Resume point (2026-12-30)
+
+Read `HANDOFF.md` and `TESTING-STATUS.md` before starting work. The current release is
+`0.1.0-rc.24` (release commit `95a8f71`, tag `v0.1.0-rc.24`); the next release is rc.25.
+The handoff contains the RJ My Music/library mapping, Windows/Android paths, cache caveats,
+and the remaining UI tests. `.opencode/skills/rj-repo/SKILL.md` points back to both files.
+
 ## GitHub hygiene
 
 - **Every bug, feature, or other work item has a Jira ticket.** Do not start
@@ -32,7 +39,7 @@ For fixes/features needing platform testing:
 Releases are prepared with `scripts/release.ps1`:
 
 ```powershell
-pwsh scripts/release.ps1 -Version 0.1.0-rc.16
+pwsh scripts/release.ps1 -Version 0.1.0-rc.25
 ```
 
 The script runs CI gates, builds the wasm, stages files **from the repo root**

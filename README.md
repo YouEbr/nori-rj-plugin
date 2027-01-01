@@ -20,14 +20,15 @@ that adds browsing, search, playback, likes, follows, playlists, podcasts and do
 - **Account actions**: like/unlike songs, follow/unfollow artists and shows, follow/unfollow
   playlists, create and edit playlists, and manage Favorites. Radio Javan likes
   (`mp3s_liked` / `podcasts_liked`), followed artists/shows, and My Music saves are separate:
-  Library → Songs shows My Music, while Favorites shows liked songs and followed shelves.
+  Library → Songs shows My Music, while Favorites shows liked songs and followed shelves;
+  saved albums appear only in Library → Albums because RJ albums have no separate Like/Follow state.
   Where Radio Javan refuses a write, favorites are kept on this device so Nori can retain the
   device marker.
-- **My Music is a separate action**: the song/episode menu's **Add / remove RJ My Music** command
+- **My Music is a separate action**: the song/episode menu's **RJ My Music: +/-** command
   explicitly saves or removes the item through RJ's library API. It does not change the heart /
   Favorite state. Add to playlist is a user playlist, and Download is offline storage; neither is
-  Add to My Music. Followed shows appear in Library → Playlists (RJ My Music → Shows), while
-  liked episodes remain in Favorites until explicitly added to My Music.
+  Add to My Music. Followed shows appear in Library → Playlists with the other playlists and shows;
+  Nori owns those shelf names. Liked episodes remain in Favorites until explicitly added to My Music.
 - **Offline listening**: download songs, albums, playlists and podcasts to play offline;
   nori stores the files on your device.
 

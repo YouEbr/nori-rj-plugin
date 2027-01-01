@@ -367,8 +367,9 @@ pub fn library_album_entry(wrapper: &Value) -> Option<nori_plugin_sdk::types::Al
 }
 
 /// Map a full album record from `library?full=1` to a Nori album. The id is
-/// namespaced so opening it can use RJ's `album=1` detail endpoint, and the
-/// saved library membership is a real star rather than a local-only fallback.
+/// namespaced so opening it can use RJ's `album=1` detail endpoint. The saved
+/// membership stays in `starred` so Nori's album detail heart toggles the explicit
+/// My Music save; Favorites filtering does not treat that flag as an album Like.
 pub fn library_album(v: &Value, library_id: &str) -> Option<nori_plugin_sdk::types::Album> {
     if library_id.trim().is_empty() {
         return None;

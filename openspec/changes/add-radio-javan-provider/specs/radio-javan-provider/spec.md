@@ -65,6 +65,12 @@ podcasts, album pages, artist pages (albums and songs), playlist pages and podca
 - **THEN** the page aggregates shelves for songs, favorites, albums, artists and playlists as the
   profile's rules offer them (albums included), not only playlists
 
+#### Scenario: Saved albums stay out of Favorites
+
+- **WHEN** an album is saved in RJ My Music
+- **THEN** it appears in Library → Albums but not in Favorites, because RJ albums have no separate
+  Like/Follow state; the album detail heart still toggles the explicit My Music save
+
 #### Scenario: Search carries podcast shows
 
 - **WHEN** the user searches for a show or a DJ whose content lives in podcasts
@@ -129,7 +135,7 @@ editing playlists (including adding and removing songs).
 
 #### Scenario: Add or remove a song or episode from My Music
 
-- **WHEN** the user chooses the song/episode menu's **Add / remove RJ My Music** action
+- **WHEN** the user chooses the song/episode menu's **RJ My Music: +/-** action
 - **THEN** the plugin toggles RJ's explicit library save with `library_add_items` /
   `library_remove_items`, using the numeric RJ id and `mp3` or `podcast` item type as appropriate,
   independently of the song's heart/Favorite state, and invalidates Nori's cached library page

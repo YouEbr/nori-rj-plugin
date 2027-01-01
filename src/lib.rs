@@ -47,7 +47,8 @@ pub(crate) struct NoriRj {
     /// Resolved show episodes (raw JSON) by show permlink, for this
     /// instance's lifetime: opening a show twice must not work twice.
     pub(crate) shows: HashMap<String, Vec<Value>>,
-    /// Full My Music response, shared by Songs, Albums and Favorites reads.
+    /// Full My Music response for Library Songs and Albums reads. Favorites no
+    /// longer includes saved albums because RJ albums have no Like/Follow state.
     /// Cleared after a write so Nori never keeps a stale library page.
     pub(crate) library: Option<Value>,
     /// Empty-credential add attempts, for the guest two-step confirmation.

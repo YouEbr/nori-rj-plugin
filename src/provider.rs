@@ -94,7 +94,12 @@ fn order_albums(albums: &mut Vec<nori_plugin_sdk::types::Album>, sort: &provider
                     .then_with(|| a.name.cmp(&b.name))
             });
         }
-        AlbumSort::Starred => albums.retain(|album| album.starred),
+        AlbumSort::Starred => {
+            // RJ albums have no separate Like/Follow state. A saved album's
+            // `starred` flag is its My Music membership for the album detail
+            // heart, not a Favorite, so Favorites must not include it.
+            albums.clear();
+        }
         AlbumSort::Random => {
             use std::hash::BuildHasher;
             let random = std::collections::hash_map::RandomState::new();
@@ -711,15 +716,12 @@ impl Provider for NoriRj {
                         .unwrap_or_default();
                     (liked, artists)
                 };
-                let albums = self
-                    .library_response()
-                    .ok()
-                    .map(wire::library_albums)
-                    .unwrap_or_default();
                 let playlists = followed_show_playlists(self);
                 Ok(provider::Page::Found(Found {
                     songs: liked_songs(&liked),
-                    albums,
+                    // Saved albums belong to Library → Albums, not Favorites:
+                    // RJ has no separate album Like/Follow state.
+                    albums: Vec::new(),
                     artists,
                     playlists,
                 }))
@@ -1197,6 +1199,32 @@ mod tests {
             Ok(other) => panic!("expected a show playlist page, got {other:?}"),
             Err(e) => panic!("read failed: {e:?}"),
         }
+    }
+
+    #[test]
+    fn saved_albums_are_not_favorites() {
+        let v = serde_json::json!({
+            "items": [{
+                "item_type": "album",
+                "item_id": 155,
+                "item": {
+                    "album_name": "Ahay Mardome Donya",
+                    "artist": "Dariush",
+                    "album_tracks": []
+                }
+            }]
+        });
+        let mut albums = crate::wire::library_albums(&v);
+        assert_eq!(
+            albums.len(),
+            1,
+            "library mapping still finds the saved album"
+        );
+        order_albums(&mut albums, &provider::AlbumSort::Starred);
+        assert!(
+            albums.is_empty(),
+            "RJ albums have no separate Favorite state"
+        );
     }
 
     #[test]

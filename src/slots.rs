@@ -55,7 +55,8 @@ impl Slots for NoriRj {
                 );
             }
         }
-        // The next Library Songs/Albums/Favorites read must fetch RJ again.
+        // The next Library Songs/Albums read must fetch RJ again. Favorites no
+        // longer reads saved albums because RJ albums have no Like/Follow state.
         self.library = None;
     }
 }

@@ -7,8 +7,8 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.31 tes
 
 1. Read `HANDOFF.md` for the current rc.31 state, RJ API mappings, environment paths, and
    release commit/tag.
-2. Read `TESTING-STATUS.md` section 19 for the rc.31 album/Favorites and **RJ My Music: +/-**
-   checks; the physical-phone checklist remains open.
+2. Read `TESTING-STATUS.md` section 20 for the clean-state/UPS follow-up; section 19 has the
+   completed rc.31 album/Favorites and **RJ My Music: +/-** pass.
 3. Check `git status --short` and `git log -3 --oneline`; the current release commit and tag are
    recorded in `HANDOFF.md`.
 4. Keep the driver seat. Ask only when a product decision is needed; otherwise run the next
@@ -16,7 +16,9 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.31 tes
 
 ## Current priorities
 
-- Physical Android rc.31 update and the comprehensive phone flow checklist.
+- Windows UPS restart and clean-cache rc.31 follow-up; then Yalda 3X album mapping, Android
+  Favorites sections, and song/podcast custom-slot visibility. Clean baseline: **149 mp3 / 21
+  podcast / 2 albums**, with Alaki and both albums restored and no probe playlists.
 - Windows released-package Favorites and menu-label pass; the local-Wasm smoke is complete.
 - Saved albums belong only in **Library → Albums**, not **Favorites**. A clean Nori restart clears
   the host-session album-heart overlay; the RJ library read itself excludes them.

@@ -88,6 +88,36 @@ fn starred_of(v: &Value) -> bool {
     matches!(v.get("vote"), Some(x) if !x.is_null())
 }
 
+/// The album reference for a song or album record. RJ's library save endpoint
+/// wants the album-object id when the record carries one; the same id also
+/// resolves through `mp3?id=<id>&album=1`. Fall back to the track id when no
+/// matching album-object id is present.
+fn album_reference_id(v: &Value, own_id: &str) -> String {
+    let (dict_id, dict_name, _) = album_parts(v).unwrap_or((None, None, None));
+    let dict_id = match dict_id {
+        Some(id) if !id.trim().is_empty() => id,
+        _ => return own_id.to_string(),
+    };
+    let top_album_id = id_of(v, "album_id");
+    let top_album_name = str_of(v, "album_album")
+        .or_else(|| v.get("album").and_then(Value::as_str).map(String::from));
+    let same_album = top_album_id.as_deref() == Some(dict_id.as_str())
+        || match (
+            dict_name.as_deref(),
+            top_album_name.as_deref().map(str::trim),
+        ) {
+            (Some(dict), Some(top)) => dict.eq_ignore_ascii_case(top),
+            (Some(_), None) => true,
+            (None, Some(_)) => false,
+            (None, None) => true,
+        };
+    if same_album {
+        format!("{}{dict_id}", naming::LIBRARY_ALBUM_PREFIX)
+    } else {
+        own_id.to_string()
+    }
+}
+
 /// A song record (mp3 endpoint, browse lists, playlist items, liked songs).
 pub fn song(v: &Value) -> Option<Song> {
     let id = id_of(v, "id")?;
@@ -107,10 +137,11 @@ pub fn song(v: &Value) -> Option<Song> {
     let album = album_name
         .or_else(|| str_of(v, "album"))
         .unwrap_or_default();
-    // RJ resolves an album by any of its tracks' ids; the nested album dict's
-    // id is a foreign namespace that answers a different album. Point at this
-    // song's own numeric id so "go to album" opens the album it belongs to.
-    let album_id = album_parts(v).map(|_| id.clone());
+    // When RJ's record carries the album-object id, use that library id: it
+    // resolves through `mp3?id=<id>&album=1` and is the id accepted by
+    // `library_add_items`. Otherwise keep the track id as the fallback.
+    let album_reference = album_reference_id(v, &id);
+    let album_id = album_parts(v).map(|_| album_reference);
     let duration = num_of(v, "duration").map(|d| d.round() as u32).unwrap_or(0);
     let bpm = num_of(v, "bpm")
         .filter(|b| *b > 0.0 && *b < 1000.0)
@@ -225,10 +256,11 @@ pub fn episode(v: &Value) -> Option<Song> {
 /// nested album carries none.
 pub fn album(v: &Value) -> Option<nori_plugin_sdk::types::Album> {
     let (dict_id, name, artist) = album_parts(v)?;
-    // RJ resolves an album by the id of one of its tracks at mp3?id: prefer
-    // the entry's own id. The nested album dict's id is another namespace
-    // (song 45044's dict id 1304 answers the album "Tohi", not its own).
-    let id = id_of(v, "id").or(dict_id)?;
+    // Prefer the album-object id when it is available. It resolves through
+    // `mp3?id=<id>&album=1` and is the id used by My Music's album library
+    // save; otherwise use the entry's own id as the fallback.
+    let own_id = id_of(v, "id").or_else(|| dict_id.clone())?;
+    let id = album_reference_id(v, &own_id);
     let name = name.unwrap_or_default();
     let artist = naming::pretty_artist(&artist.unwrap_or_default());
     Some(nori_plugin_sdk::types::Album {
@@ -526,14 +558,27 @@ mod tests {
     }
 
     #[test]
-    fn album_reference_uses_the_own_track_id() {
-        // RJ resolves an album by any of its tracks' ids; the nested album
-        // dict's id is a foreign namespace (1304 answers "Tohi", not this
-        // song's album).
+    fn album_reference_uses_library_album_id_when_known() {
+        // RJ's nested album id is the My Music album item id, and it resolves
+        // through `mp3?id=<id>&album=1`. The track id stays the fallback.
         let v = json!({
             "id": 45044,
             "song": "Some Track",
             "artist": "Farshad Jamali",
+            "album": { "id": 1304, "album": "Majnoune Aan Leili Kojast", "artist": "Farshad Jamali" }
+        });
+        let s = song(&v).expect("song");
+        assert_eq!(s.album_id.as_deref(), Some("library-album-1304"));
+        assert_eq!(s.album, "Majnoune Aan Leili Kojast");
+    }
+
+    #[test]
+    fn album_reference_falls_back_when_album_dict_mismatches() {
+        let v = json!({
+            "id": 45044,
+            "song": "Some Track",
+            "artist": "Farshad Jamali",
+            "album_album": "Another Album",
             "album": { "id": 1304, "album": "Majnoune Aan Leili Kojast", "artist": "Farshad Jamali" }
         });
         let s = song(&v).expect("song");
@@ -596,9 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn album_from_a_song_entry_prefers_its_own_id() {
-        // RJ resolves an album by one of its tracks' ids; the nested album
-        // dict's id is another namespace (1304 answers the album "Tohi").
+    fn album_from_a_song_entry_uses_library_album_id_when_known() {
         let v = json!({
             "id": 45044,
             "song": "Some Track",
@@ -606,7 +649,7 @@ mod tests {
             "album": { "id": 1304, "album": "Majnoune Aan Leili Kojast", "artist": "Farshad Jamali" }
         });
         let a = album(&v).expect("album");
-        assert_eq!(a.id, "45044");
+        assert_eq!(a.id, "library-album-1304");
         assert_eq!(a.name, "Majnoune Aan Leili Kojast");
         assert_eq!(a.artist, "Farshad Jamali");
     }

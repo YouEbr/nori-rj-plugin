@@ -538,8 +538,15 @@ impl Provider for NoriRj {
                         kind: ErrorKind::NotFound,
                         detail: "album not found".into(),
                     })?;
+                    // Catalog album pages now carry library album ids too, so
+                    // the heart must reflect actual My Music membership rather
+                    // than assuming every such id is saved.
+                    let saved = self
+                        .library_response()
+                        .ok()
+                        .is_some_and(|v| wire::library_has_item(v, library_id, "album"));
                     album.id = id;
-                    album.starred = true;
+                    album.starred = saved;
                     return Ok(provider::Page::Album(AlbumPage { album, songs }));
                 }
                 // A show album id ("show-<permlink>") comes from a podcast
@@ -945,9 +952,10 @@ impl Provider for NoriRj {
                     }
                 }
                 provider::StarKind::Album => {
-                    // Saved-library albums use their RJ album item id. For an
-                    // ordinary track-id album, a failed library write keeps
-                    // Nori's device favorite instead of surfacing an error.
+                    // RJ's album "favorite" is the explicit My Music save, so
+                    // use the library album item id carried by the album record.
+                    // A failed write on an old track-id fallback keeps Nori's
+                    // device favorite instead of surfacing an error.
                     let library_id = id
                         .strip_prefix(naming::LIBRARY_ALBUM_PREFIX)
                         .unwrap_or_else(|| naming::rj_id(&id));

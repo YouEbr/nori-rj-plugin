@@ -21,7 +21,8 @@ that adds browsing, search, playback, likes, follows, playlists, podcasts and do
   playlists, create and edit playlists, and manage Favorites. Radio Javan likes
   (`mp3s_liked` / `podcasts_liked`), followed artists/shows, and My Music saves are separate:
   Library → Songs shows My Music, while Favorites shows liked songs and followed shelves;
-  saved albums appear only in Library → Albums because RJ albums have no separate Like/Follow state.
+  saved albums appear only in Library → Albums because an album heart is an explicit My Music save;
+  RJ albums have no separate Like/Follow state.
   Where Radio Javan refuses a write, favorites are kept on this device so Nori can retain the
   device marker.
 - **My Music is a separate action**: the song/episode menu's **RJ My Music: +/-** command

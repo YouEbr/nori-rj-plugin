@@ -1,14 +1,14 @@
 ---
 name: RJ Repo
-description: Resume Radio Javan plugin work from the saved handoff and rc.31 test checklist
+description: Resume Radio Javan plugin work from the saved handoff and rc.32 test checklist
 ---
 
 ## Start here
 
-1. Read `HANDOFF.md` for the current rc.31 state, RJ API mappings, environment paths, and
+1. Read `HANDOFF.md` for the current rc.32 state, RJ API mappings, environment paths, and
    release commit/tag.
-2. Read `TESTING-STATUS.md` section 20 for the clean-state/UPS follow-up; section 19 has the
-   completed rc.31 album/Favorites and **RJ My Music: +/-** pass.
+2. Read `TESTING-STATUS.md` section 21 for the rc.32 follow-up checklist; section 20 records the
+   investigation and local verification that led to rc.32.
 3. Check `git status --short` and `git log -3 --oneline`; the current release commit and tag are
    recorded in `HANDOFF.md`.
 4. Keep the driver seat. Ask only when a product decision is needed; otherwise run the next
@@ -16,19 +16,17 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.31 tes
 
 ## Current priorities
 
-- Windows UPS restart and clean-cache rc.31 follow-up; then Yalda 3X album mapping, Android
-  Favorites sections, and song/podcast custom-slot visibility. Clean baseline: **149 mp3 / 21
-  podcast / 2 albums**, with Alaki and both albums restored and no probe playlists.
-- Windows released-package Favorites and menu-label pass; the local-Wasm smoke is complete.
-- Saved albums belong only in **Library → Albums**, not **Favorites**. A clean Nori restart clears
-  the host-session album-heart overlay; the RJ library read itself excludes them.
-- Test the custom **RJ My Music: +/-** slot on phone and Windows. A fresh Android install showed
-  the new label, and Alaki's My Music toggle/restore passed without changing the liked count.
-- Albums sorting honors `album-sort` where RJ metadata supports it. Artist sorting was verified
-  with two saved albums and Title sorting was restored; Library Songs and Artists sorting remain
-  Nori host API limitations.
-- Hezaro Yek Shab remains a followed show in Library → Playlists; Abo Atash 99 remains a liked
-  episode in Favorites unless explicitly added to My Music.
+- Physical Android rc.32 update and the comprehensive phone flow checklist.
+- Windows released-package pass: confirm album search/detail favorites, Library → Albums membership,
+  and Favorites behavior after clean reads/restarts. The local-Wasm rc.32 check passed.
+- Android Favorites remains a long list. Windows groups the same starred records into sections;
+  plugin-side section labels are not available through the current host API.
+- Custom **RJ My Music: +/-** writes passed for song and podcast. Podcast Library → Songs
+  visibility remains a Nori host page-cache issue after the successful RJ write.
+- Album favorites now save/remove RJ My Music using `library-album-<nested album id>`. The album
+  heart is not an RJ Like/Follow, because RJ has no separate album-like endpoint.
+- Library Songs and Artists sorting remain Nori host API limitations. Albums sorting honors
+  `album-sort` where RJ metadata supports it.
 - Abo Atash's 37-episode page and playback queue on Windows and physical Android.
 
 ## Useful paths
@@ -38,5 +36,5 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.31 tes
   setup makes normalized mouse coordinates unreliable while locked.
 - Android helpers: `C:\Users\Yousef\AppData\Local\Temp\opencode\dump_nodes.py` and
   `library_state.py` / `podcast_state.py`; emulator is `emulator-5554` (API 37).
-- Release: `pwsh scripts/release.ps1 -Version 0.1.0-rc.31`; the script does not commit/tag/push.
+- Release: `pwsh scripts/release.ps1 -Version 0.1.0-rc.32`; the script does not commit/tag/push.
   Preserve `index.json`'s existing formatting and insert only one nine-line entry.

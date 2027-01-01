@@ -127,6 +127,13 @@ editing playlists (including adding and removing songs).
   and the account's `podcasts_followed_list` is reflected as starred show playlists in Library
   Playlists and Favorites, separately from liked podcast episodes
 
+#### Scenario: Add or remove a song or episode from My Music
+
+- **WHEN** the user chooses the song/episode menu's **Add / remove My Music** action
+- **THEN** the plugin toggles RJ's explicit library save with `library_add_items` /
+  `library_remove_items`, using the numeric RJ id and `mp3` or `podcast` item type as appropriate,
+  independently of the song's heart/Favorite state, and invalidates Nori's cached library page
+
 #### Scenario: Playlist management
 
 - **WHEN** the user creates a playlist, adds an RJ song to it and later removes it

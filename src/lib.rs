@@ -16,6 +16,7 @@ pub(crate) mod catalog;
 pub(crate) mod naming;
 pub(crate) mod podcasts;
 pub(crate) mod provider;
+pub(crate) mod slots;
 pub(crate) mod util;
 pub(crate) mod wire;
 
@@ -23,7 +24,7 @@ use std::collections::HashMap;
 
 use api::RjClient;
 use nori_plugin_sdk::types::{Error, ErrorKind};
-use nori_plugin_sdk::{Category, Manifest};
+use nori_plugin_sdk::{Category, Glyph, ItemKind, Manifest, MenuAction};
 use serde_json::Value;
 
 use crate::podcasts::{episode_permlinks, is_episode};
@@ -252,7 +253,12 @@ const MANIFEST: Manifest = Manifest {
     ],
     category: Category::Service,
     cache_mb: 8,
+    menu: &[MenuAction::new(
+        "add_to_my_music",
+        Glyph::Add,
+        &[ItemKind::Song],
+    )],
     ..Manifest::new("com.yousef.radio-javan")
 };
 
-nori_plugin_sdk::plugin!(NoriRj, MANIFEST, provider);
+nori_plugin_sdk::plugin!(NoriRj, MANIFEST, provider, slots);

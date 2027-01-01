@@ -23,6 +23,11 @@ that adds browsing, search, playback, likes, follows, playlists, podcasts and do
   Library → Songs shows My Music, while Favorites shows liked songs and followed shelves.
   Where Radio Javan refuses a write, favorites are kept on this device so Nori can retain the
   device marker.
+- **My Music is a separate action**: the song/episode menu's **Add / remove My Music** command
+  explicitly saves or removes the item through RJ's library API. It does not change the heart /
+  Favorite state. Add to playlist is a user playlist, and Download is offline storage; neither is
+  Add to My Music. Followed shows appear in Library → Playlists (RJ My Music → Shows), while
+  liked episodes remain in Favorites until explicitly added to My Music.
 - **Offline listening**: download songs, albums, playlists and podcasts to play offline;
   nori stores the files on your device.
 

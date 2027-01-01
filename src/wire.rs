@@ -291,6 +291,23 @@ pub fn artist(name: &str, photo: Option<&str>, album_count: Option<u32>) -> Arti
     }
 }
 
+/// Whether the full My Music response currently contains `id` with `kind`.
+/// Likes are deliberately not consulted here: a heart and a library save are
+/// separate RJ states. Deleted wrappers are not current My Music membership.
+pub fn library_has_item(v: &Value, id: &str, kind: &str) -> bool {
+    let Some(items) = v.get("items").and_then(|i| i.as_array()) else {
+        return false;
+    };
+    items.iter().any(|wrapper| {
+        if wrapper.get("item_type").and_then(|t| t.as_str()) != Some(kind) {
+            return false;
+        }
+        let wrapper_id = id_of(wrapper, "item_id");
+        let record_id = wrapper.get("item").and_then(|item| id_of(item, "id"));
+        wrapper_id.as_deref() == Some(id) || record_id.as_deref() == Some(id)
+    })
+}
+
 /// Songs and podcast episodes in RJ's full My Music response. Each library
 /// entry wraps its record in `item`; only the record belongs in Nori.
 pub fn library_songs(v: &Value) -> Vec<Song> {
@@ -642,6 +659,25 @@ mod tests {
         assert!(albums[0].starred);
         assert_eq!(albums[0].id, "library-album-155");
         assert_eq!(albums[0].name, "Ahay Mardome Donya");
+    }
+
+    #[test]
+    fn library_membership_is_separate_from_likes() {
+        let saved = json!({
+            "items": [{
+                "item_id": 1653,
+                "item_type": "podcast",
+                "item": { "id": 1653, "title": "Abo Atash 99", "type": "podcast", "vote": "5" }
+            }]
+        });
+        assert!(library_has_item(&saved, "1653", "podcast"));
+        assert!(!library_has_item(&saved, "1653", "mp3"));
+        assert!(!library_has_item(&saved, "1654", "podcast"));
+        assert!(!library_has_item(
+            &json!({ "items": [] }),
+            "1653",
+            "podcast"
+        ));
     }
 
     #[test]

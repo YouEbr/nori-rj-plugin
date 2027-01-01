@@ -13,7 +13,7 @@ use nori_plugin_sdk::types::{AlbumPage, ArtistPage, Error, ErrorKind, Found, Pla
 use nori_plugin_sdk::Provider;
 use serde_json::Value;
 
-use crate::account::{liked_contains, liked_songs};
+use crate::account::liked_songs;
 use crate::api::RjClient;
 use crate::catalog::{album_key, browse_pages, merge_songs, search_artists, songs_of};
 use crate::naming;
@@ -76,6 +76,31 @@ fn newest_episode_title(entries: &[Value]) -> Option<String> {
         None
     } else {
         Some(title.to_string())
+    }
+}
+
+/// Apply the orders that the album record can represent. RJ's My Music
+/// response is already newest-first and has no play-count field for Frequent;
+/// those orders therefore keep the source order rather than inventing one.
+fn order_albums(albums: &mut Vec<nori_plugin_sdk::types::Album>, sort: &provider::AlbumSort) {
+    use provider::AlbumSort;
+    match sort {
+        AlbumSort::Alphabetical => {
+            albums.sort_by(|a, b| {
+                a.name
+                    .to_lowercase()
+                    .cmp(&b.name.to_lowercase())
+                    .then_with(|| a.artist.to_lowercase().cmp(&b.artist.to_lowercase()))
+                    .then_with(|| a.name.cmp(&b.name))
+            });
+        }
+        AlbumSort::Starred => albums.retain(|album| album.starred),
+        AlbumSort::Random => {
+            use std::hash::BuildHasher;
+            let random = std::collections::hash_map::RandomState::new();
+            albums.sort_by_cached_key(|album| random.hash_one(&album.id));
+        }
+        _ => {}
     }
 }
 
@@ -659,13 +684,15 @@ impl Provider for NoriRj {
                 }
                 Ok(provider::Page::Artists(artists))
             }
-            provider::Request::Albums((_, count, offset)) => {
+            provider::Request::Albums((sort, count, offset)) => {
                 // A signed-in RJ library has its own Albums section: show the
                 // saved albums, not the whole public catalog. Guests keep the
                 // browse fallback below.
                 match self.library_response() {
                     Ok(v) => {
-                        let albums = wire::library_albums(v)
+                        let mut albums = wire::library_albums(v);
+                        order_albums(&mut albums, &sort);
+                        let albums = albums
                             .into_iter()
                             .skip(offset as usize)
                             .take(count as usize)
@@ -696,6 +723,7 @@ impl Provider for NoriRj {
                         break;
                     }
                 }
+                order_albums(&mut albums, &sort);
                 let albums: Vec<nori_plugin_sdk::types::Album> = albums
                     .into_iter()
                     .skip(offset as usize)
@@ -761,6 +789,14 @@ impl Provider for NoriRj {
                             .unwrap_or(0)
                             .cmp(&naming::rj_id(&a.id).parse::<u64>().unwrap_or(0))
                     });
+                    // The resolved list is complete, so set the metadata before
+                    // the progressive initial page as well as the final page.
+                    // Landing cards still leave song_count unknown: their
+                    // rolling browse window is not the show's full episode count.
+                    playlist.song_count = Some(songs.len() as u32);
+                    playlist.duration = songs
+                        .iter()
+                        .fold(0u32, |total, song| total.saturating_add(song.duration));
                     // Show a small initial page, then return the complete
                     // episode list supplied by podcast_show. No ID probing.
                     #[cfg(not(test))]
@@ -770,7 +806,6 @@ impl Provider for NoriRj {
                         let initial = playlist_page(&playlist, initial_songs);
                         nori_plugin_sdk::parts::show_playlist(&initial);
                     }
-                    playlist.song_count = Some(songs.len() as u32);
                     return Ok(provider::Page::Playlist(PlaylistPage { playlist, songs }));
                 }
                 if let Some(episode) = id.strip_prefix(PODCAST_PREFIX) {
@@ -830,37 +865,14 @@ impl Provider for NoriRj {
                     }
                     match c.vote_set(&song_id, vote_kind, true) {
                         Ok(v) if v.get("success").and_then(|s| s.as_bool()) == Some(true) => {
-                            // Podcast likes are not in mp3s_liked, so a
-                            // successful podcast vote is already complete.
-                            if pod {
-                                return Ok(());
-                            }
-                            // Verification is best-effort: a failed read must
-                            // not discard Nori's device-stored favorite.
-                            let verified = c
-                                .liked()
-                                .ok()
-                                .is_some_and(|liked| liked_contains(&liked, &song_id));
-                            if verified {
-                                return Ok(());
-                            }
-                            if c.vote_set(&song_id, vote_kind, true).is_ok() {
-                                let verified = c
-                                    .liked()
-                                    .ok()
-                                    .is_some_and(|liked| liked_contains(&liked, &song_id));
-                                if verified {
-                                    return Ok(());
-                                }
-                            }
-                            Err(Error {
-                                kind: ErrorKind::Unsupported,
-                                detail: "Radio Javan keeps no account likes".into(),
-                            })
+                            // RJ accepted the like. `mp3s_liked` can be eventually
+                            // consistent, so do not require an immediate read-back;
+                            // Nori will refresh Favorites from the account list.
+                            Ok(())
                         }
                         _ => Err(Error {
                             kind: ErrorKind::Unsupported,
-                            detail: "Radio Javan keeps no account likes".into(),
+                            detail: "Radio Javan could not save this like".into(),
                         }),
                     }
                 }

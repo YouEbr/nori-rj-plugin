@@ -30,6 +30,7 @@ pub(crate) fn liked_songs(liked: &[Value]) -> Vec<Song> {
 
 /// Whether the liked list holds `song_id` (RJ answers ids as numbers or
 /// strings); a verification read after a star write.
+#[cfg(test)]
 pub(crate) fn liked_contains(liked: &[Value], song_id: &str) -> bool {
     liked.iter().any(|e| match e.get("id") {
         Some(v) => {

@@ -256,14 +256,24 @@ pub fn playlist(v: &Value) -> Option<Playlist> {
     let v = v.get("playlist").filter(|p| p.is_object()).unwrap_or(v);
     let id = id_of(v, "id")?;
     let name = str_of(v, "title").or_else(|| str_of(v, "name"))?;
-    let owner = v
-        .get("owner")
-        .and_then(|o| o.get("display_name"))
-        .and_then(|d| d.as_str())
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-        .or_else(|| str_of(v, "created_by"));
+    // Nori treats an absent owner as writable and otherwise compares the
+    // owner's display name with the account login. RJ's own records say
+    // `myplaylist:true` but use a display name such as "You Ebr", which does
+    // not match that login. Leaving their owner absent keeps them in Nori's
+    // playlist picker; followed public playlists keep their real owner and
+    // remain read-only.
+    let mine = v.get("myplaylist").and_then(|m| m.as_bool()) == Some(true);
+    let owner = if mine {
+        None
+    } else {
+        v.get("owner")
+            .and_then(|o| o.get("display_name"))
+            .and_then(|d| d.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .or_else(|| str_of(v, "created_by"))
+    };
     let count = num_of(v, "items_count").or_else(|| num_of(v, "count"));
     Some(Playlist {
         id,
@@ -610,6 +620,30 @@ mod tests {
         let items = v.get("items").and_then(|i| i.as_array()).unwrap();
         let s = song(&items[0]).expect("playlist item song");
         assert_eq!(naming::rj_id(&s.id), "160886");
+    }
+
+    #[test]
+    fn own_playlists_stay_editable_in_nori() {
+        let own = json!({
+            "id": "own-playlist",
+            "title": "test",
+            "myplaylist": true,
+            "owner": { "display_name": "You Ebr" }
+        });
+        let p = playlist(&own).expect("own playlist");
+        assert_eq!(
+            p.owner, None,
+            "Nori must not compare RJ's display name with its login"
+        );
+
+        let followed = json!({
+            "id": "followed-playlist",
+            "title": "Radio Javan picks",
+            "myplaylist": false,
+            "owner": { "display_name": "Radio Javan" }
+        });
+        let p = playlist(&followed).expect("followed playlist");
+        assert_eq!(p.owner.as_deref(), Some("Radio Javan"));
     }
 
     #[test]

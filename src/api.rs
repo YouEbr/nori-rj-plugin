@@ -427,6 +427,35 @@ impl RjClient {
         })
     }
 
+    /// Shows the account follows. This is separate from liked podcast episodes:
+    /// RJ's show records carry `followers.following`, while this endpoint lists
+    /// the shows whose follow state is true for the signed-in account.
+    pub fn followed_shows(&mut self) -> Result<Vec<Value>, Error> {
+        let v = self.call(Method::Get, "podcasts_followed_list", &[], None, true)?;
+        Ok(match v {
+            Value::Array(a) => a,
+            _ => Vec::new(),
+        })
+    }
+
+    /// Follow or unfollow a show by its RJ permlink. RJ's web app uses the
+    /// `show` query field, not `id` or `type`.
+    pub fn follow_show(&mut self, permlink: &str, on: bool) -> Result<(), Error> {
+        let endpoint = if on {
+            "podcast_follow"
+        } else {
+            "podcast_unfollow"
+        };
+        self.call(
+            Method::Get,
+            endpoint,
+            &[("show".into(), permlink.into())],
+            None,
+            true,
+        )
+        .map(|_| ())
+    }
+
     /// All My Music items with their full records.
     pub fn library_full(&mut self) -> Result<Value, Error> {
         self.call(

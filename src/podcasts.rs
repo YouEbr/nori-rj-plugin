@@ -87,6 +87,19 @@ pub(crate) fn show_playlist(entry: &Value) -> Option<Playlist> {
         entry
             .get("permlink")
             .or_else(|| entry.get("show_permlink"))
+            .or_else(|| {
+                // Followed-show list entries use a string `id` as the
+                // permlink and have no `permlink` field. Numeric show ids are
+                // not permlinks and must not be used here.
+                if entry.get("type").and_then(|t| t.as_str()) == Some("show") {
+                    entry.get("id").filter(|v| {
+                        v.as_str()
+                            .is_some_and(|s| s.chars().any(|c| c.is_alphabetic()))
+                    })
+                } else {
+                    None
+                }
+            })
             .and_then(|s| s.as_str())
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())?
@@ -116,6 +129,10 @@ pub(crate) fn show_playlist(entry: &Value) -> Option<Playlist> {
         .or_else(|| entry.get("photo"))
         .and_then(|s| s.as_str())
         .map(|s| s.to_string());
+    let followed = entry
+        .get("followers")
+        .and_then(|f| f.get("following"))
+        .and_then(|v| v.as_bool());
     Some(Playlist {
         id: format!("{SHOW_PREFIX}{permlink}"),
         name,
@@ -124,7 +141,7 @@ pub(crate) fn show_playlist(entry: &Value) -> Option<Playlist> {
         song_count: None,
         duration: 0,
         cover,
-        starred: None,
+        starred: followed,
     })
 }
 
@@ -265,5 +282,26 @@ mod tests {
             "title": "Abo Atash 126"
         });
         assert!(is_episode(&incomplete_episode));
+    }
+
+    #[test]
+    fn followed_show_entries_keep_their_permlink_and_follow_state() {
+        let entry = serde_json::json!({
+            "name": "Abo Atash",
+            "id": "Abo-Atash",
+            "type": "show",
+            "followers": { "following": true }
+        });
+        let show = show_playlist(&entry).expect("followed show playlist");
+        assert_eq!(show.id, "podcast-show-Abo-Atash");
+        assert_eq!(show.starred, Some(true));
+
+        let numeric_id = serde_json::json!({
+            "name": "Abo Atash",
+            "id": 4449,
+            "type": "show",
+            "followers": { "following": false }
+        });
+        assert!(show_playlist(&numeric_id).is_none());
     }
 }

@@ -104,6 +104,50 @@ fn order_albums(albums: &mut Vec<nori_plugin_sdk::types::Album>, sort: &provider
     }
 }
 
+/// Ensure the session is signed in before reading account-only shelves. A
+/// guest still has an anonymous HTTP client, but has no followed-show list.
+fn signed_in_client(provider: &mut NoriRj) -> Option<&mut RjClient> {
+    if provider.authed().is_err() || !provider.signed_in {
+        return None;
+    }
+    provider.client.as_mut()
+}
+
+/// RJ's followed-shows endpoint is the source for both Favorites and the
+/// Library Playlists shelf. Nori has no separate Podcasts section, so these
+/// shows are represented as starred playlist records rather than dropped.
+fn followed_show_playlists(provider: &mut NoriRj) -> Vec<nori_plugin_sdk::types::Playlist> {
+    let Some(c) = signed_in_client(provider) else {
+        return Vec::new();
+    };
+    let Ok(entries) = c.followed_shows() else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter_map(show_playlist)
+        .map(|mut playlist| {
+            playlist.starred = Some(true);
+            playlist
+        })
+        .collect()
+}
+
+/// Query RJ's followed-shows list without treating a failed/expired session as
+/// an explicit unfollow. The show detail's own `followers.following` value is
+/// preserved when this read is unavailable.
+fn show_follow_state(provider: &mut NoriRj, permlink: &str) -> Option<bool> {
+    let c = signed_in_client(provider)?;
+    let entries = c.followed_shows().ok()?;
+    Some(entries.iter().any(|entry| {
+        entry
+            .get("id")
+            .and_then(|v| v.as_str())
+            .or_else(|| entry.get("permlink").and_then(|v| v.as_str()))
+            .is_some_and(|id| id.eq_ignore_ascii_case(permlink))
+    }))
+}
+
 impl Provider for NoriRj {
     fn info(&mut self) -> Option<provider::ProviderInfo> {
         Some(provider::ProviderInfo {
@@ -619,10 +663,15 @@ impl Provider for NoriRj {
                 let c = self.authed()?;
                 let v = c.playlists_dash()?;
                 let my = v.get("mp3s").and_then(|m| m.get("myplaylists")).cloned();
-                let playlists: Vec<nori_plugin_sdk::types::Playlist> = my
+                let mut playlists: Vec<nori_plugin_sdk::types::Playlist> = my
                     .and_then(|a| a.as_array().cloned())
                     .map(|arr| arr.iter().filter_map(wire::playlist).collect())
                     .unwrap_or_default();
+                for show in followed_show_playlists(self) {
+                    if !playlists.iter().any(|p| p.id == show.id) {
+                        playlists.push(show);
+                    }
+                }
                 Ok(provider::Page::Playlists(playlists))
             }
             // Library Songs is RJ My Music, not just the heart-liked list.
@@ -667,11 +716,12 @@ impl Provider for NoriRj {
                     .ok()
                     .map(wire::library_albums)
                     .unwrap_or_default();
+                let playlists = followed_show_playlists(self);
                 Ok(provider::Page::Found(Found {
                     songs: liked_songs(&liked),
                     albums,
                     artists,
-                    playlists: Vec::new(),
+                    playlists,
                 }))
             }
             provider::Request::Artists => {
@@ -782,6 +832,14 @@ impl Provider for NoriRj {
                             playlist.owner = owner;
                         }
                     }
+                    // Preserve `followers.following` from the show response when
+                    // it is present. If the response has no follow state, use the
+                    // followed-shows endpoint as a fallback for signed-in profiles.
+                    if playlist.starred.is_none() {
+                        if let Some(followed) = show_follow_state(self, permlink) {
+                            playlist.starred = Some(followed);
+                        }
+                    }
                     // Always sort newest-first by episode id.
                     songs.sort_by(|a, b| {
                         naming::rj_id(&b.id)
@@ -877,7 +935,13 @@ impl Provider for NoriRj {
                     }
                 }
                 provider::StarKind::Artist => c.follow_artist(&id, on),
-                provider::StarKind::Playlist => c.follow_playlist(&id, on),
+                provider::StarKind::Playlist => {
+                    if let Some(permlink) = id.strip_prefix(SHOW_PREFIX) {
+                        c.follow_show(permlink, on)
+                    } else {
+                        c.follow_playlist(&id, on)
+                    }
+                }
                 provider::StarKind::Album => {
                     // Saved-library albums use their RJ album item id. For an
                     // ordinary track-id album, a failed library write keeps

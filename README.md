@@ -17,20 +17,25 @@ that adds browsing, search, playback, likes, follows, playlists, podcasts and do
 - **Playback**: streams resolve to the best available quality — `link` (mp3-256) first, then
   `hq_link` (aac-256), then `lq_link` (aac-128). Premium episodes carry only a preview; the
   plugin derives their full-quality file from the preview path and plays that.
-- **Account actions**: like/unlike songs, follow/unfollow artists and playlists, create and
-  edit playlists, liked songs as the library, followed artists. Where Radio Javan's like
-  endpoint refuses a change, favorites are kept on this device so the Favorites tab works.
+- **Account actions**: like/unlike songs, follow/unfollow artists and shows, follow/unfollow
+  playlists, create and edit playlists, and manage Favorites. Radio Javan likes
+  (`mp3s_liked` / `podcasts_liked`), followed artists/shows, and My Music saves are separate:
+  Library → Songs shows My Music, while Favorites shows liked songs and followed shelves.
+  Where Radio Javan refuses a write, favorites are kept on this device so Nori can retain the
+  device marker.
 - **Offline listening**: download songs, albums, playlists and podcasts to play offline;
   nori stores the files on your device.
 
 ### Podcasts are playlists
 
-The plugin interface has no podcast read, and Radio Javan exposes no bulk episode list (its
-show pages keep a rolling window). So each podcast show is represented as a **playlist** of its
-episodes, newest first: playlist ids `podcast-show-<permlink>` resolve through the show
-resolution, and episodes are songs attributed to the **DJ** (`podcast_artist`), grouped under
-their show playlist. Playing a show plays its newest episode. Older episodes are appended as
-they are probed, so the page fills in progressively.
+The plugin interface has no podcast read, so each podcast show is represented as a **playlist**
+of its episodes, newest first: playlist ids `podcast-show-<permlink>` resolve through RJ's show
+endpoint, and episodes are songs attributed to the **DJ** (`podcast_artist`), grouped under their
+show playlist. Playing a show plays its newest episode. A resolved show page supplies the full
+resolved episode list and its count/duration before Nori's progressive initial page. Landing-page
+cards use RJ's rolling browse window, so they leave the full count unknown rather than claiming
+a partial window is the whole show. Followed shows are also listed as starred playlist records in
+Library → Playlists and Favorites; following a show is separate from liking an episode.
 
 ## Permissions
 

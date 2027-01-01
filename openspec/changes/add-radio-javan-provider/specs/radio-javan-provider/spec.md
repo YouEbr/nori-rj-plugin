@@ -120,6 +120,13 @@ editing playlists (including adding and removing songs).
 - **WHEN** the user follows an RJ artist
 - **THEN** the follow is stored on the account and reflected in the artist page and library
 
+#### Scenario: Follow a show
+
+- **WHEN** the user follows or unfollows an RJ show
+- **THEN** the write uses `podcast_follow?show=<permlink>` / `podcast_unfollow?show=<permlink>`
+  and the account's `podcasts_followed_list` is reflected as starred show playlists in Library
+  Playlists and Favorites, separately from liked podcast episodes
+
 #### Scenario: Playlist management
 
 - **WHEN** the user creates a playlist, adds an RJ song to it and later removes it
@@ -159,11 +166,17 @@ DJ (the `podcast_artist` field from raw episode JSON) rather than the show name.
 - **WHEN** the user plays an episode from a show page
 - **THEN** the episode plays and is attributed to the DJ's name
 
-#### Scenario: Rolling window
+#### Scenario: Rolling landing-card window
 
-- **WHEN** a show exposes only its recent episodes window
-- **THEN** the system lists what the API returns and does not claim completeness
-  (full-episode backfill is a later change)
+- **WHEN** a show is presented from RJ's rolling browse window
+- **THEN** the system lists what the API returns and leaves the full count unknown rather than
+  claiming the partial window is complete
+
+#### Scenario: Resolved show metadata
+
+- **WHEN** a show is resolved through `podcast_show`
+- **THEN** the system lists the resolved episodes newest first and supplies their full count and
+  total duration before Nori's progressive initial page
 
 #### Scenario: Show pages list episodes newest first
 

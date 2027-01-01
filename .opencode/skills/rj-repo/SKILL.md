@@ -16,15 +16,19 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.32 tes
 
 ## Current priorities
 
-- Physical Android rc.32 update and the comprehensive phone flow checklist.
-- Windows released-package pass: confirm album search/detail favorites, Library → Albums membership,
-  and Favorites behavior after clean reads/restarts. The local-Wasm rc.32 check passed.
+- Physical Android rc.32 update and the comprehensive phone flow checklist. The emulator covers the
+  album save, Favorites layout, song like, artist follow and custom slots; the phone does not yet.
+- Windows released-package pass is done: Library → Albums membership, Library → Songs showing saved
+  podcasts, and Favorites without albums (after clearing one stale `favorites_here` row that rc.31's
+  `Unsupported` album answer persisted). See `HANDOFF.md` §21.
 - Android Favorites remains a long list. Windows groups the same starred records into sections;
   plugin-side section labels are not available through the current host API.
-- Custom **RJ My Music: +/-** writes passed for song and podcast. Podcast Library → Songs
-  visibility remains a Nori host page-cache issue after the successful RJ write.
+- Custom **RJ My Music: +/-** writes passed for song and podcast, and saved podcasts do appear in
+  Library → Songs after a full app restart on both clients.
 - Album favorites now save/remove RJ My Music using `library-album-<nested album id>`. The album
   heart is not an RJ Like/Follow, because RJ has no separate album-like endpoint.
+- Open idea, no release: a *failed* album save answers `Unsupported`, which lets Nori persist a
+  device-local album favorite. A plain error would show the failure without touching Favorites.
 - Library Songs and Artists sorting remain Nori host API limitations. Albums sorting honors
   `album-sort` where RJ metadata supports it.
 - Abo Atash's 37-episode page and playback queue on Windows and physical Android.
@@ -32,9 +36,16 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.32 tes
 ## Useful paths
 
 - Windows Nori data/log/plugin: `C:\Users\Yousef\AppData\Local\nori`.
-- Windows UI: use `PrintWindow` for captures and direct window messages; the dual-display 150%
-  setup makes normalized mouse coordinates unreliable while locked.
+- Windows UI: keep the Nori window on the primary display. `mstsc`'s topmost `IHWindowClass`
+  "Input Capture Window" covers the left monitor and swallows synthetic clicks there, and
+  PrintWindow captures go stale. Use the DPI-aware helpers in
+  `C:\Users\Yousef\AppData\Local\Temp\opencode`: `click-nori-dpi.ps1` (bitmap coords × 1.5,
+  `-Right` for context menus), `shot-nori-screen.ps1` (real screen capture, saved at 1/1.5),
+  `crop-png.ps1` and `probe-nori-windows.ps1`. Never extract a `.noriplugin` over an installed
+  folder by hand: that removes the host's `manifest.bin`/`package.json`; rebuild them with
+  `repair_plugin_meta.py` if it happens.
 - Android helpers: `C:\Users\Yousef\AppData\Local\Temp\opencode\dump_nodes.py` and
-  `library_state.py` / `podcast_state.py`; emulator is `emulator-5554` (API 37).
+  `library_state.py` / `album_state.py` / `alaki_where.py` / `follows_state.py`;
+  emulator is `emulator-5554` (API 37).
 - Release: `pwsh scripts/release.ps1 -Version 0.1.0-rc.32`; the script does not commit/tag/push.
   Preserve `index.json`'s existing formatting and insert only one nine-line entry.

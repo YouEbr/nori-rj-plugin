@@ -578,20 +578,15 @@ impl RjClient {
         .map(|_| ())
     }
 
-    /// Creates a playlist with its first song (RJ has no empty playlists);
-    /// answers the new playlist's id.
-    pub fn create_playlist(&mut self, name: &str, song_id: &str) -> Result<String, Error> {
-        let v = self.call(
-            Method::Get,
-            "mp3_playlist_add",
-            &[
-                ("type".into(), "mp3".into()),
-                ("mp3".into(), song_id.into()),
-                ("name".into(), name.into()),
-            ],
-            None,
-            true,
-        )?;
+    /// Creates a playlist, optionally with its first song. RJ accepts an empty
+    /// playlist when only `type` and `name` are sent; with a song id it creates
+    /// the playlist and inserts that first song in the same request.
+    pub fn create_playlist(&mut self, name: &str, song_id: Option<&str>) -> Result<String, Error> {
+        let mut query = vec![("type".into(), "mp3".into()), ("name".into(), name.into())];
+        if let Some(song_id) = song_id {
+            query.push(("mp3".into(), song_id.into()));
+        }
+        let v = self.call(Method::Get, "mp3_playlist_add", &query, None, true)?;
         v.get("playlist")
             .map(|p| match p {
                 Value::String(s) => s.clone(),

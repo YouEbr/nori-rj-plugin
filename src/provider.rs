@@ -964,13 +964,17 @@ impl Provider for NoriRj {
                     }
                 }
             },
-            // RJ has no empty playlists: the first song creates it.
+            // RJ accepts an empty playlist. When Nori supplies songs, create
+            // with the first one and append the rest through the normal write.
             provider::Change::CreatePlaylist((name, ids)) => {
-                let (first, rest) = ids.split_first().ok_or_else(|| Error {
-                    kind: ErrorKind::Refused,
-                    detail: "a playlist needs its first song on Radio Javan".into(),
-                })?;
-                let new_id = c.create_playlist(&name, naming::rj_id(first))?;
+                let (first, rest) = match ids.split_first() {
+                    Some(parts) => parts,
+                    None => {
+                        c.create_playlist(&name, None)?;
+                        return Ok(());
+                    }
+                };
+                let new_id = c.create_playlist(&name, Some(naming::rj_id(first)))?;
                 for song in rest {
                     c.add_to_playlist(&new_id, naming::rj_id(song))?;
                 }

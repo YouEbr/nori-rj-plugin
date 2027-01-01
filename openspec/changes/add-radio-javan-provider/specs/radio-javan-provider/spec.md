@@ -129,7 +129,7 @@ editing playlists (including adding and removing songs).
 
 #### Scenario: Add or remove a song or episode from My Music
 
-- **WHEN** the user chooses the song/episode menu's **Add / remove My Music** action
+- **WHEN** the user chooses the song/episode menu's **Add / remove RJ My Music** action
 - **THEN** the plugin toggles RJ's explicit library save with `library_add_items` /
   `library_remove_items`, using the numeric RJ id and `mp3` or `podcast` item type as appropriate,
   independently of the song's heart/Favorite state, and invalidates Nori's cached library page

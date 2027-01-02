@@ -7,7 +7,8 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.36 tes
 
 1. Read `HANDOFF.md` for the current rc.36 state, RJ API mappings, environment paths, and
    release commit/tag.
-2. Read `TESTING-STATUS.md` section 30 for the rc.36 checklist; sections 21-22 record the
+2. Read `TESTING-STATUS.md` section 30 for the rc.36 Windows checklist and section 32 for the guest
+   profile pass; sections 21-22 record the
    phone findings, Radio Javan's album fan-out, and nori's menu-API limits.
 3. Check `git status --short` and `git log -3 --oneline`; the current release commit and tag are
    recorded in `HANDOFF.md`.
@@ -42,8 +43,14 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.36 tes
 - Nori cannot make a plugin menu entry state-aware: labels are static strings resolved without
   calling the plugin, the glyph enum has no remove/X, and no host import invalidates a page after a
   plugin menu runs. Feature request drafted; the RJ My Music entry stays a single +/- toggle.
-- Guest / anonymous profile pass is the next idle task (no RJ sign-in): what fails, how it reads,
-  and keeping nori's local fallback without disturbing the sign-in flows.
+- Guest / anonymous profile pass is **done** (see `HANDOFF.md` §31). A guest is made by leaving
+  User and Password empty and tapping Add twice. Anonymous Radio Javan browses, searches, opens
+  artist / album / playlist pages, streams and downloads; hearts become device favorites with no call
+  to Radio Javan (and nori never syncs them, so signing in later does not push them); the
+  **RJ My Music** line is still offered to a guest and the plugin declines it, logging
+  `RJ My Music: N item(s) skipped, this profile is not signed in to Radio Javan`. Nori has no way to
+  hide a plugin menu line for a profile without an account (`menu_entry_shown` only gates `subsonic`),
+  so that ask is in the feature-request draft.
 - Open idea, no release: a *failed* album save answers `Unsupported`, which lets Nori persist a
   device-local album favorite. A plain error would show the failure without touching Favorites.
 - Library Songs and Artists sorting remain Nori host API limitations. Albums sorting honors
@@ -51,6 +58,10 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.36 tes
 - Abo Atash's 37-episode page and playback queue on Windows and physical Android.
 
 ## Useful paths
+
+- Android plugin logs: `adb -s emulator-5554 logcat -c` before the action, then
+  `adb -s emulator-5554 logcat -d` and look for `plugin com.yousef.radio-javan`. This is how a
+  "menu line does nothing" report gets settled: our own `log::write` lines land there too.
 
 - Windows Nori data/log/plugin: `C:\Users\Yousef\AppData\Local\nori`.
 - Windows UI: keep the Nori window on the primary display. `mstsc`'s topmost `IHWindowClass`

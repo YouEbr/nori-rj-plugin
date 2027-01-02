@@ -1,13 +1,13 @@
 ---
 name: RJ Repo
-description: Resume Radio Javan plugin work from the saved handoff and rc.33 test checklist
+description: Resume Radio Javan plugin work from the saved handoff and rc.34 test checklist
 ---
 
 ## Start here
 
-1. Read `HANDOFF.md` for the current rc.33 state, RJ API mappings, environment paths, and
+1. Read `HANDOFF.md` for the current rc.34 state, RJ API mappings, environment paths, and
    release commit/tag.
-2. Read `TESTING-STATUS.md` section 23 for the rc.33 checklist; sections 21-22 record the
+2. Read `TESTING-STATUS.md` section 25 for the rc.34 checklist; sections 21-22 record the
    phone findings, Radio Javan's album fan-out, and nori's menu-API limits.
 3. Check `git status --short` and `git log -3 --oneline`; the current release commit and tag are
    recorded in `HANDOFF.md`.
@@ -16,7 +16,7 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.33 tes
 
 ## Current priorities
 
-- Physical Android rc.33 update and the comprehensive phone flow checklist. The emulator covers the
+- Physical Android rc.34 update and the comprehensive phone flow checklist. The emulator covers the
   album save, Favorites layout, song like, artist follow and custom slots; the phone does not yet.
 - Windows released-package pass is done: Library → Albums membership, Library → Songs showing saved
   podcasts, and Favorites without albums (after clearing one stale `favorites_here` row that rc.31's
@@ -27,7 +27,11 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.33 tes
   Library → Songs after a full app restart on both clients.
 - Album hearts resolve RJ's library album item even from old track-id records; a refused album
   save answers `Refused`, never `Unsupported` (which leaves a device favorite). Saving an album
-  also takes back the songs Radio Javan adds with it, so an album stays one album.
+  also takes back the songs Radio Javan adds with it, so an album stays one album (rc.34
+  removes only rows the save itself created, proven by a before/after My Music diff).
+- An album appears in Favorites only until the app restarts: that is nori's in-session star
+  overlay (`marked_favourites`), not a saved favorite, and no plugin-side lever removes it.
+  Steady state is correct: after a restart Favorites lists no albums at all.
 - Nori cannot make a plugin menu entry state-aware: labels are static strings resolved without
   calling the plugin, the glyph enum has no remove/X, and no host import invalidates a page after a
   plugin menu runs. Feature request drafted; the RJ My Music entry stays a single +/- toggle.
@@ -53,5 +57,5 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.33 tes
 - Android helpers: `C:\Users\Yousef\AppData\Local\Temp\opencode\dump_nodes.py` and
   `library_state.py` / `album_state.py` / `alaki_where.py` / `follows_state.py`;
   emulator is `emulator-5554` (API 37).
-- Release: `pwsh scripts/release.ps1 -Version 0.1.0-rc.33`; the script does not commit/tag/push.
+- Release: `pwsh scripts/release.ps1 -Version 0.1.0-rc.34`; the script does not commit/tag/push.
   Preserve `index.json`'s existing formatting and insert only one nine-line entry.

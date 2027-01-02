@@ -5,6 +5,9 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.36 tes
 
 ## Start here
 
+0. If the conversation history is gone, ask the user for the resume prompt (kept in their own notes,
+   deliberately not in this repository) and read `HANDOFF.md` section 33 meanwhile.
+
 1. Read `HANDOFF.md` **section 33** first — it is the resume point: what is installed where, the
    decisions already taken, and tomorrow's order of work. Then read the rest of `HANDOFF.md` as needed
    for RJ API mappings, environment paths and release commits.

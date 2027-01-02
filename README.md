@@ -28,11 +28,12 @@ that adds browsing, search, playback, likes, follows, playlists, podcasts and do
   Where Radio Javan refuses a like, the favorite is kept on this device so Nori can retain the
   device marker; a refused album save is reported instead, so no album is quietly kept off Radio
   Javan.
-- **My Music is a separate action**: the song/episode menu's **RJ My Music: +/-** command
-  explicitly saves or removes the item through RJ's library API. It does not change the heart /
-  Favorite state. Add to playlist is a user playlist, and Download is offline storage; neither is
-  Add to My Music. Followed shows appear in Library → Playlists with the other playlists and shows;
-  Nori owns those shelf names. Liked episodes remain in Favorites until explicitly added to My Music.
+- **My Music is a separate action**: the song/episode menu's and an album's long-press menu
+  **RJ My Music: +/-** command explicitly saves or removes the item through RJ's library API. It does
+  not change the heart / Favorite state. Add to playlist is a user playlist, and Download is offline
+  storage; neither is Add to My Music. Followed shows appear in Library → Playlists with the other
+  playlists and shows; Nori owns those shelf names. Liked episodes remain in Favorites until
+  explicitly added to My Music.
 - **Offline listening**: download songs, albums, playlists and podcasts to play offline;
   nori stores the files on your device.
 

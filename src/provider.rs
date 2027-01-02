@@ -915,30 +915,14 @@ impl Provider for NoriRj {
         // Any star/follow/write can change My Music. Drop the shared response
         // before the early-return write paths so the next library read refetches.
         self.library = None;
-        // An album star names RJ's library album item, but an older record may
-        // name the album by a track instead, so resolve it here, while `self`
-        // may still read the track's detail.
-        //
-        // RJ fans an album save out to the album's songs, and leaves them behind
-        // when the album is removed. Compare what My Music held before the save
-        // with what it holds after, so only rows this very save created are
-        // taken back; a read that fails means no cleanup at all.
-        let (album_item, album_before) = match &change {
-            provider::Change::Star((provider::StarKind::Album, id, on)) => {
-                let item = self.album_item(id)?;
-                let before = if *on {
-                    self.anon().library_full().ok().map(|v| {
-                        wire::library_wrapper_ids(&v, "mp3")
-                            .into_iter()
-                            .collect::<HashSet<String>>()
-                    })
-                } else {
-                    None
-                };
-                (Some(item), before)
-            }
-            _ => (None, None),
-        };
+        // An album star is Radio Javan's My Music save, and it shares that path
+        // with the album menu's My Music line: resolve RJ's album item, take back
+        // the songs the save fans out, and refuse rather than be swallowed.
+        if let provider::Change::Star((provider::StarKind::Album, id, on)) = &change {
+            let (id, on) = (id.clone(), *on);
+            let item = self.album_item(&id)?;
+            return self.album_save(&item, on);
+        }
         let c = self.authed()?;
         match change {
             provider::Change::Star((kind, id, on)) => match kind {
@@ -980,60 +964,9 @@ impl Provider for NoriRj {
                     }
                 }
                 provider::StarKind::Album => {
-                    // RJ's album "favorite" is the explicit My Music save, so
-                    // send RJ's library album item id (an older record may name
-                    // the album by a track). When RJ will not take it, answer a
-                    // plain refusal: `Unsupported` would make nori keep the
-                    // album as a device favorite, which then shows among
-                    // Favorites though nothing was saved to Radio Javan.
-                    let library_id = album_item.unwrap_or_default();
-                    let v = c.library_set(&library_id, "album", on)?;
-                    let saved = v
-                        .get("items")
-                        .and_then(|i| i.as_array())
-                        .is_some_and(|items| !items.is_empty());
-                    if saved && on {
-                        // Undo RJ's fan-out, taking back only what this save
-                        // created: a song My Music did not hold before and that
-                        // belongs to this album. Missing either proof, or the
-                        // before/after read, and nothing is removed at all.
-                        if let Some(before) = album_before {
-                            let own: HashSet<String> = c
-                                .song_album(&library_id)
-                                .ok()
-                                .map(|d| wire::album_track_ids(&d).into_iter().collect())
-                                .unwrap_or_default();
-                            let added: Vec<String> = c
-                                .library_full()
-                                .ok()
-                                .map(|v| wire::library_wrapper_ids(&v, "mp3"))
-                                .unwrap_or_default()
-                                .into_iter()
-                                .filter(|id| !before.contains(id) && own.contains(id))
-                                .collect();
-                            if !added.is_empty() {
-                                if let Err(e) = c.library_remove_all(&added, "mp3") {
-                                    log::write(
-                                        log::Level::Info,
-                                        &format!(
-                                            "RJ album {} added {} songs; nori could not take them back: {}",
-                                            library_id,
-                                            added.len(),
-                                            e.detail
-                                        ),
-                                    );
-                                }
-                            }
-                        }
-                    }
-                    if saved || !on {
-                        Ok(())
-                    } else {
-                        Err(Error {
-                            kind: ErrorKind::Refused,
-                            detail: "Radio Javan could not save this album".into(),
-                        })
-                    }
+                    // Handled above, where the save shares its path with the
+                    // album menu's My Music line.
+                    Ok(())
                 }
             },
             // RJ accepts an empty playlist. When Nori supplies songs, create

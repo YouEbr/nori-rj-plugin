@@ -23,6 +23,7 @@ pub(crate) mod wire;
 use std::collections::HashMap;
 
 use api::RjClient;
+use nori_plugin_sdk::log;
 use nori_plugin_sdk::types::{Error, ErrorKind};
 use nori_plugin_sdk::{Category, Glyph, ItemKind, Manifest, MenuAction};
 use serde_json::Value;
@@ -138,6 +139,80 @@ impl NoriRj {
             }
         }
         Ok(bare.to_string())
+    }
+
+    /// Flip an album's Radio Javan My Music save by its library album item id.
+    /// RJ answers an album save with the album *and* its songs, and leaves those
+    /// songs behind when the album is removed, so the rows this save created are
+    /// taken back: My Music read before the save and after it, and only rows that
+    /// belong to this album. Without either read nothing is removed. A save RJ
+    /// will not take is refused, never swallowed: `Unsupported` would leave a
+    /// device favorite that nori lists among Favorites though Radio Javan holds
+    /// nothing.
+    pub(crate) fn album_save(&mut self, item: &str, on: bool) -> Result<(), Error> {
+        let before = on.then(|| {
+            self.anon().library_full().ok().map(|v| {
+                crate::wire::library_wrapper_ids(&v, "mp3")
+                    .into_iter()
+                    .collect::<std::collections::HashSet<String>>()
+            })
+        });
+        {
+            let c = self.authed()?;
+            let v = c.library_set(item, "album", on)?;
+            let acked = v
+                .get("items")
+                .and_then(|i| i.as_array())
+                .is_some_and(|items| !items.is_empty());
+            if on && !acked {
+                return Err(Error {
+                    kind: ErrorKind::Refused,
+                    detail: "Radio Javan could not save this album".into(),
+                });
+            }
+            if on && acked {
+                if let Some(before) = before.flatten() {
+                    let own: std::collections::HashSet<String> = c
+                        .song_album(item)
+                        .ok()
+                        .map(|d| crate::wire::album_track_ids(&d).into_iter().collect())
+                        .unwrap_or_default();
+                    let added: Vec<String> = c
+                        .library_full()
+                        .ok()
+                        .map(|v| crate::wire::library_wrapper_ids(&v, "mp3"))
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|id| !before.contains(id) && own.contains(id))
+                        .collect();
+                    if !added.is_empty() {
+                        if let Err(e) = c.library_remove_all(&added, "mp3") {
+                            log::write(
+                                log::Level::Info,
+                                &format!(
+                                    "RJ album {item} added {} songs; nori could not take them back: {}",
+                                    added.len(),
+                                    e.detail
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        self.library = None;
+        Ok(())
+    }
+
+    /// The album menu's My Music line: save the album when Radio Javan does not
+    /// hold it, remove it when it does.
+    pub(crate) fn album_toggle(&mut self, id: &str) -> Result<(), Error> {
+        let item = self.album_item(id)?;
+        let saved = self
+            .library_response()
+            .ok()
+            .is_some_and(|v| crate::wire::library_has_item(v, &item, "album"));
+        self.album_save(&item, !saved)
     }
 
     /// Merge episode records into the instance cache, removing show records
@@ -278,10 +353,15 @@ const MANIFEST: Manifest = Manifest {
     ],
     category: Category::Service,
     cache_mb: 8,
+    // One My Music line, on the song/episode menu and on an album's long-press
+    // menu. Its label and glyph are fixed at install time (nori resolves them
+    // from `strings` with no call into the plugin), so the entry reads as the
+    // toggle it is: it saves the item when Radio Javan does not hold it, and
+    // removes it when it does.
     menu: &[MenuAction::new(
         "add_to_my_music",
         Glyph::Add,
-        &[ItemKind::Song],
+        &[ItemKind::Song, ItemKind::Album],
     )],
     ..Manifest::new("com.yousef.radio-javan")
 };

@@ -5,18 +5,28 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.36 tes
 
 ## Start here
 
-1. Read `HANDOFF.md` for the current rc.36 state, RJ API mappings, environment paths, and
-   release commit/tag.
+1. Read `HANDOFF.md` **section 33** first — it is the resume point: what is installed where, the
+   decisions already taken, and tomorrow's order of work. Then read the rest of `HANDOFF.md` as needed
+   for RJ API mappings, environment paths and release commits.
 2. Read `TESTING-STATUS.md` section 30 for the rc.36 Windows checklist and section 32 for the guest
    profile pass; sections 21-22 record the
    phone findings, Radio Javan's album fan-out, and nori's menu-API limits.
-3. Check `git status --short` and `git log -3 --oneline`; the current release commit and tag are
+3. Read `QA-PHONE-WINDOWS.md` — the tests the user runs on the phone and on Windows. Any `... fail:`
+   line there is the next thing to fix; when sections A–D are green, publish **v1.0.0**.
+4. Check `git status --short` and `git log -3 --oneline`; the current release commit and tag are
    recorded in `HANDOFF.md`.
-4. Keep the driver seat. Ask only when a product decision is needed; otherwise run the next
+5. Keep the driver seat. Ask only when a product decision is needed; otherwise run the next
    checklist item and update `TESTING-STATUS.md`.
 
 ## Current priorities
 
+- **Brainstorm and decide the "disklike" feature** — the user's word, still undefined. Ask which of
+  these they mean (or neither): a *dislike* that hides items from Home/search; *disk-like* playback,
+  i.e. download-first with network fallback; or a storage view of what nori holds offline. Record the
+  choice in `HANDOFF.md` with the Radio Javan endpoints and host capabilities it needs.
+- No pull request or feature request is filed against nori (user's decision, 2027-01-01):
+  `Temp\opencode\nori-menu-api-request.md` is only a record of what the host cannot do — plan around
+  those limits instead of asking upstream to change them.
 - Physical Android rc.36 update and the comprehensive phone flow checklist. The emulator covers the
   album save, Favorites layout, song like, artist follow and custom slots; the phone does not yet.
 - Windows released-package pass is done: Library → Albums membership, Library → Songs showing saved
@@ -58,6 +68,10 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.36 tes
 - Abo Atash's 37-episode page and playback queue on Windows and physical Android.
 
 ## Useful paths
+
+- **The GitHub repo is public.** `HANDOFF.md` and `TESTING-STATUS.md` are gitignored because they name
+  the Radio Javan account and local paths — keep them on disk only, and never put credentials or the
+  account address in a tracked file (`QA-PHONE-WINDOWS.md`, `README.md`, `index.json`, the skill).
 
 - Android plugin logs: `adb -s emulator-5554 logcat -c` before the action, then
   `adb -s emulator-5554 logcat -d` and look for `plugin com.yousef.radio-javan`. This is how a

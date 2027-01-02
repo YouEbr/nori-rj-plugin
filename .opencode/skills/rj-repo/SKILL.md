@@ -1,13 +1,13 @@
 ---
 name: RJ Repo
-description: Resume Radio Javan plugin work from the saved handoff and rc.35 test checklist
+description: Resume Radio Javan plugin work from the saved handoff and rc.36 test checklist
 ---
 
 ## Start here
 
-1. Read `HANDOFF.md` for the current rc.35 state, RJ API mappings, environment paths, and
+1. Read `HANDOFF.md` for the current rc.36 state, RJ API mappings, environment paths, and
    release commit/tag.
-2. Read `TESTING-STATUS.md` section 27 for the rc.35 checklist; sections 21-22 record the
+2. Read `TESTING-STATUS.md` section 30 for the rc.36 checklist; sections 21-22 record the
    phone findings, Radio Javan's album fan-out, and nori's menu-API limits.
 3. Check `git status --short` and `git log -3 --oneline`; the current release commit and tag are
    recorded in `HANDOFF.md`.
@@ -16,7 +16,7 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.35 tes
 
 ## Current priorities
 
-- Physical Android rc.35 update and the comprehensive phone flow checklist. The emulator covers the
+- Physical Android rc.36 update and the comprehensive phone flow checklist. The emulator covers the
   album save, Favorites layout, song like, artist follow and custom slots; the phone does not yet.
 - Windows released-package pass is done: Library → Albums membership, Library → Songs showing saved
   podcasts, and Favorites without albums (after clearing one stale `favorites_here` row that rc.31's
@@ -30,8 +30,12 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.35 tes
   also takes back the songs Radio Javan adds with it, so an album stays one album (rc.34
   removes only rows the save itself created, proven by a before/after My Music diff).
 - Albums carry the same **RJ My Music: +/-** line as songs, on the album **long-press** menu
-  (there is no "..." on album cards). A menu save/remove never touches nori's star store, so
-  it creates no Favorites entry at all.
+  on Android and the album **right-click** menu on Windows. A menu save/remove never touches
+  nori's star store, so it creates no Favorites entry at all.
+- Windows is testable: move nori onto one monitor, capture with `-Scale 1.5`, click with
+  `click-nori-dpi.ps1`; **right-click and click the row within ~1 s** or the menu dismisses
+  and the click lands on the page underneath. `Temp\opencode\swap_plugin.py` installs a
+  package file without waiting for the index.
 - An album appearing in Favorites until the app restarts is nori's in-session star
   overlay (`marked_favourites`), not a saved favorite, and no plugin-side lever removes it.
   Steady state is correct: after a restart Favorites lists no albums at all.
@@ -60,5 +64,5 @@ description: Resume Radio Javan plugin work from the saved handoff and rc.35 tes
 - Android helpers: `C:\Users\Yousef\AppData\Local\Temp\opencode\dump_nodes.py` and
   `library_state.py` / `album_state.py` / `alaki_where.py` / `follows_state.py`;
   emulator is `emulator-5554` (API 37).
-- Release: `pwsh scripts/release.ps1 -Version 0.1.0-rc.35`; the script does not commit/tag/push.
+- Release: `pwsh scripts/release.ps1 -Version 0.1.0-rc.36`; the script does not commit/tag/push.
   Preserve `index.json`'s existing formatting and insert only one nine-line entry.

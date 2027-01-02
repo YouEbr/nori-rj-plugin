@@ -14,10 +14,30 @@ impl Slots for NoriRj {
         if action != "add_to_my_music" {
             return;
         }
-        // Guests have an anonymous client but no account library to write.
-        if self.authed().is_err() || !self.signed_in {
+        // Only an account has a My Music to write to: a guest profile holds an
+        // anonymous session, and a profile nori never gave credentials to cannot
+        // sign in here. Both cases used to leave the menu line doing nothing at
+        // all, indistinguishable from nori never calling it, so say what stopped.
+        let stopped = if self.authed().is_ok() && self.signed_in {
+            None
+        } else {
+            Some(if self.signed_in {
+                "no Radio Javan session"
+            } else {
+                "this profile is not signed in to Radio Javan"
+            })
+        };
+        if let Some(why) = stopped {
+            log::write(
+                log::Level::Info,
+                &format!("RJ My Music: {} item(s) skipped, {why}", items.len()),
+            );
             return;
         }
+        log::write(
+            log::Level::Info,
+            &format!("RJ My Music: {} item(s)", items.len()),
+        );
 
         // Clone the response so the client borrow can be released before the
         // authenticated writes below. A failed read means we do not know the

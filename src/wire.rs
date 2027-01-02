@@ -118,6 +118,19 @@ fn album_reference_id(v: &Value, own_id: &str) -> String {
     }
 }
 
+/// RJ's library album item id from an album detail response. A track lookup
+/// (`mp3?id=<track>`) names its album only as a string at the top level, yet
+/// each of its `album_tracks` carries the album dict, whose id is what
+/// `library_add_items` saves and `mp3?id=<id>&album=1` resolves.
+pub fn album_dict_id(v: &Value) -> Option<String> {
+    let tracks = v.get("album_tracks").and_then(Value::as_array)?;
+    tracks.iter().find_map(|t| {
+        t.get("album")
+            .and_then(|a| id_of(a, "id"))
+            .or_else(|| id_of(t, "album_id"))
+    })
+}
+
 /// A song record (mp3 endpoint, browse lists, playlist items, liked songs).
 pub fn song(v: &Value) -> Option<Song> {
     let id = id_of(v, "id")?;
@@ -333,8 +346,30 @@ pub fn artist(name: &str, photo: Option<&str>, album_count: Option<u32>) -> Arti
     }
 }
 
-/// Whether the full My Music response currently contains `id` with `kind`.
-/// Likes are deliberately not consulted here: a heart and a library save are
+/// The ids of an album detail's own tracks (`mp3?id=<album>&album=1`).
+pub fn album_track_ids(v: &Value) -> Vec<String> {
+    v.get("album_tracks")
+        .and_then(Value::as_array)
+        .map(|tracks| tracks.iter().filter_map(|t| id_of(t, "id")).collect())
+        .unwrap_or_default()
+}
+
+/// Every item id of one kind the full My Music response currently holds. Used
+/// to tell a song the listener saved from one an album save added for them.
+pub fn library_wrapper_ids(v: &Value, kind: &str) -> Vec<String> {
+    v.get("items")
+        .and_then(|i| i.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter(|w| w.get("item_type").and_then(|t| t.as_str()) == Some(kind))
+                .filter_map(|w| id_of(w, "item_id"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether the full My Music response currently contains `id` with `kind`./// Likes are deliberately not consulted here: a heart and a library save are
 /// separate RJ states. Deleted wrappers are not current My Music membership.
 pub fn library_has_item(v: &Value, id: &str, kind: &str) -> bool {
     let Some(items) = v.get("items").and_then(|i| i.as_array()) else {
@@ -584,6 +619,55 @@ mod tests {
         let s = song(&v).expect("song");
         assert_eq!(s.album_id.as_deref(), Some("45044"));
         assert_eq!(s.album, "Majnoune Aan Leili Kojast");
+    }
+
+    #[test]
+    fn album_tracks_and_library_wrappers_are_read_by_kind() {
+        // An album detail lists its own songs; those are the ones an album save
+        // fans out into My Music.
+        let detail = json!({
+            "id": 173,
+            "album_tracks": [{ "id": 8586 }, { "id": 8587 }, { "title": "no id" }]
+        });
+        assert_eq!(album_track_ids(&detail), ["8586", "8587"]);
+        assert!(album_track_ids(&json!({ "id": 173 })).is_empty());
+        // The library answer wraps each item, so "what did the listener already
+        // save" is read off the wrappers of one kind only.
+        let lib = json!({
+            "items": [
+                { "item_id": 8586, "item_type": "mp3" },
+                { "item_id": 1653, "item_type": "podcast" },
+                { "item_id": 4604, "item_type": "album" },
+                { "item_id": 99, "item_type": "mp3", "deleted_at": "2026-01-01" }
+            ]
+        });
+        assert_eq!(library_wrapper_ids(&lib, "mp3"), ["8586", "99"]);
+        assert_eq!(library_wrapper_ids(&lib, "album"), ["4604"]);
+        assert!(library_wrapper_ids(&lib, "video").is_empty());
+    }
+
+    #[test]
+    fn album_dict_id_comes_from_the_tracks_of_a_track_lookup() {
+        // `mp3?id=<track>` names its album as a bare string at the top level,
+        // yet its tracks carry RJ's library album item, which is what a My
+        // Music album save must send.
+        let v = json!({
+            "id": 91750,
+            "song": "Khoshhalam",
+            "artist": "Stella",
+            "album": "Kheili Mamnoon",
+            "album_tracks": [
+                { "id": 91750, "album": { "id": 2152, "album": "Kheili Mamnoon" } },
+                { "id": 91755, "album": { "id": 2152, "album": "Kheili Mamnoon" } }
+            ]
+        });
+        assert_eq!(album_dict_id(&v).as_deref(), Some("2152"));
+        // A flat album id on the tracks resolves too.
+        let flat = json!({ "album_tracks": [{ "id": 1, "album_id": 65 }] });
+        assert_eq!(album_dict_id(&flat).as_deref(), Some("65"));
+        // No tracks and no album id: nothing to resolve.
+        let none = json!({ "id": 91750, "album": "Kheili Mamnoon" });
+        assert_eq!(album_dict_id(&none), None);
     }
 
     #[test]

@@ -594,30 +594,34 @@ impl Provider for NoriRj {
                 let mut c = self.anon();
                 let v = c.song(&id)?;
                 let tracks = v.get("album_tracks").and_then(|t| t.as_array()).cloned();
-                match tracks {
-                    // The album detail: album id, name and its tracks.
-                    Some(tracks) => {
-                        let songs: Vec<nori_plugin_sdk::types::Song> =
-                            tracks.iter().filter_map(wire::song).collect();
-                        match wire::album(&v) {
-                            Some(mut album) => {
-                                album.id = id;
-                                Ok(provider::Page::Album(AlbumPage { album, songs }))
-                            }
-                            None => Ok(provider::Page::None),
-                        }
+                // A track lookup names its album as a bare string, so the page
+                // would carry the track id, which RJ never saves. The album
+                // dict on the tracks is RJ's library album item, and only that
+                // id lets the heart read and write the real My Music save.
+                let wrapper = wire::album_dict_id(&v);
+                let page_id = match &wrapper {
+                    Some(item) => format!("{}{item}", naming::LIBRARY_ALBUM_PREFIX),
+                    None => id.clone(),
+                };
+                let saved = match &wrapper {
+                    Some(item) => self
+                        .library_response()
+                        .ok()
+                        .is_some_and(|lv| wire::library_has_item(lv, item, "album")),
+                    None => false,
+                };
+                let songs: Vec<nori_plugin_sdk::types::Song> = tracks
+                    .as_deref()
+                    .map(|t| t.iter().filter_map(wire::song).collect())
+                    .unwrap_or_default();
+                match wire::album(&v) {
+                    Some(mut album) => {
+                        album.id = page_id;
+                        album.starred = saved;
+                        Ok(provider::Page::Album(AlbumPage { album, songs }))
                     }
-                    // Not an album id: fall back to whatever album this song carries.
-                    None => match wire::album(&v) {
-                        Some(mut album) => {
-                            album.id = id;
-                            Ok(provider::Page::Album(AlbumPage {
-                                album,
-                                songs: vec![],
-                            }))
-                        }
-                        None => Ok(provider::Page::None),
-                    },
+                    // Not an album id and no album of its own: nothing to show.
+                    None => Ok(provider::Page::None),
                 }
             }
             provider::Request::Artist(name) => {
@@ -911,6 +915,29 @@ impl Provider for NoriRj {
         // Any star/follow/write can change My Music. Drop the shared response
         // before the early-return write paths so the next library read refetches.
         self.library = None;
+        // An album star may name the album by a track rather than by RJ's
+        // library album item: an album record read before that reference
+        // existed, or a device favorite's stored record. Resolve it here, while
+        // `self` may still read the track's detail, and write that id.
+        // Saving an album also needs what the listener had saved beforehand:
+        // RJ fans the save out to the album's songs, and only the ones it adds
+        // are taken back afterwards.
+        let (album_item, album_before) = match &change {
+            provider::Change::Star((provider::StarKind::Album, id, on)) => {
+                let item = self.album_item(id)?;
+                let before = if *on {
+                    self.anon()
+                        .library_full()
+                        .ok()
+                        .map(|v| wire::library_wrapper_ids(&v, "mp3").into_iter().collect())
+                        .unwrap_or_default()
+                } else {
+                    HashSet::new()
+                };
+                (Some(item), before)
+            }
+            _ => (None, HashSet::new()),
+        };
         let c = self.authed()?;
         match change {
             provider::Change::Star((kind, id, on)) => match kind {
@@ -953,22 +980,51 @@ impl Provider for NoriRj {
                 }
                 provider::StarKind::Album => {
                     // RJ's album "favorite" is the explicit My Music save, so
-                    // use the library album item id carried by the album record.
-                    // A failed write on an old track-id fallback keeps Nori's
-                    // device favorite instead of surfacing an error.
-                    let library_id = id
-                        .strip_prefix(naming::LIBRARY_ALBUM_PREFIX)
-                        .unwrap_or_else(|| naming::rj_id(&id));
-                    let v = c.library_set(library_id, "album", on)?;
+                    // send RJ's library album item id. When RJ will not take it,
+                    // answer a plain refusal: `Unsupported` would make nori keep
+                    // the album as a device favorite, which then shows among
+                    // Favorites though nothing was saved to Radio Javan.
+                    let library_id = album_item.unwrap_or_default();
+                    let v = c.library_set(&library_id, "album", on)?;
                     let saved = v
                         .get("items")
                         .and_then(|i| i.as_array())
                         .is_some_and(|items| !items.is_empty());
+                    if saved && on {
+                        // Undo RJ's fan-out: one album save answers with the
+                        // album and each of its songs. The songs the listener
+                        // had not saved are dropped again, so a saved album
+                        // stays one album in Library Songs, and unsaving it has
+                        // nothing left behind to clean up.
+                        let tracks = c
+                            .song_album(&library_id)
+                            .ok()
+                            .map(|d| wire::album_track_ids(&d))
+                            .unwrap_or_default();
+                        let added: Vec<String> = tracks
+                            .iter()
+                            .filter(|t| !album_before.contains(*t))
+                            .cloned()
+                            .collect();
+                        if !added.is_empty() {
+                            if let Err(e) = c.library_remove_all(&added, "mp3") {
+                                log::write(
+                                    log::Level::Info,
+                                    &format!(
+                                        "RJ album {} added {} songs; nori could not take them back: {}",
+                                        library_id,
+                                        added.len(),
+                                        e.detail
+                                    ),
+                                );
+                            }
+                        }
+                    }
                     if saved || !on {
                         Ok(())
                     } else {
                         Err(Error {
-                            kind: ErrorKind::Unsupported,
+                            kind: ErrorKind::Refused,
                             detail: "Radio Javan could not save this album".into(),
                         })
                     }
@@ -1161,6 +1217,31 @@ mod tests {
             newest_episode_title(&[show, older, latest]).as_deref(),
             Some("Del 6")
         );
+    }
+
+    #[test]
+    fn album_write_ids_name_rjs_album_item_or_refuse() {
+        // A record built from a library response already names RJ's album item.
+        let p = NoriRj::default();
+        assert_eq!(
+            p.album_item("library-album-4604").ok().as_deref(),
+            Some("4604")
+        );
+        // A reference with no numeric id at all (a podcast show, or nothing)
+        // has no My Music album save. Refusing it keeps nori from quietly
+        // storing a device favorite that Radio Javan never heard of.
+        for id in ["show-Abo-Atash", ""] {
+            assert!(
+                matches!(
+                    p.album_item(id),
+                    Err(Error {
+                        kind: ErrorKind::Refused,
+                        ..
+                    })
+                ),
+                "{id} has no album item"
+            );
+        }
     }
 
     #[test]

@@ -496,6 +496,23 @@ impl RjClient {
         )
     }
 
+    /// Remove several My Music items of one kind in one call. The endpoint
+    /// takes a list, which is how an album save's fan-out is taken back: RJ
+    /// adds an album *and* every song on it, and answers `items` for each.
+    pub fn library_remove_all(&mut self, ids: &[String], kind: &str) -> Result<Value, Error> {
+        let items: Vec<Value> = ids
+            .iter()
+            .map(|id| json!({ "item_id": id, "item_type": kind }))
+            .collect();
+        self.call(
+            Method::Post,
+            "library_remove_items",
+            &[],
+            Some(json!({ "items": items })),
+            true,
+        )
+    }
+
     /// The account's playlists: {mp3s:{myplaylists[]}, videos:{myplaylists[]}}.
     pub fn playlists_dash(&mut self) -> Result<Value, Error> {
         self.call(Method::Get, "playlists_dash", &[], None, true)

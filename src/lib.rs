@@ -116,6 +116,30 @@ impl NoriRj {
         self.client.clone().unwrap_or_default()
     }
 
+    /// The My Music item id RJ accepts for an album reference. A reference
+    /// built from a library record names it directly; an older one names the
+    /// album by a track, whose detail response says which album item RJ saves.
+    /// A reference naming neither (a podcast show) has no album save at all.
+    pub(crate) fn album_item(&self, id: &str) -> Result<String, Error> {
+        if let Some(item) = id.strip_prefix(crate::naming::LIBRARY_ALBUM_PREFIX) {
+            return Ok(item.to_string());
+        }
+        let bare = crate::naming::rj_id(id);
+        if bare.is_empty() || !bare.chars().all(|c| c.is_ascii_digit()) {
+            return Err(Error {
+                kind: ErrorKind::Refused,
+                detail: "Radio Javan has no My Music save for this".into(),
+            });
+        }
+        let mut c = self.anon();
+        if let Ok(v) = c.song(bare) {
+            if let Some(item) = crate::wire::album_dict_id(&v) {
+                return Ok(item);
+            }
+        }
+        Ok(bare.to_string())
+    }
+
     /// Merge episode records into the instance cache, removing show records
     /// and avoiding duplicate episodes from multiple browse/search responses.
     pub(crate) fn cache_episodes(&mut self, permlink: &str, entries: Vec<Value>) {

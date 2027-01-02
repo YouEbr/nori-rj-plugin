@@ -22,9 +22,12 @@ that adds browsing, search, playback, likes, follows, playlists, podcasts and do
   (`mp3s_liked` / `podcasts_liked`), followed artists/shows, and My Music saves are separate:
   Library → Songs shows My Music, while Favorites shows liked songs and followed shelves;
   saved albums appear only in Library → Albums because an album heart is an explicit My Music save;
-  RJ albums have no separate Like/Follow state.
-  Where Radio Javan refuses a write, favorites are kept on this device so Nori can retain the
-  device marker.
+  RJ albums have no separate Like/Follow state. Radio Javan answers an album save with the album
+  *and* every song on it, and leaves those songs behind when the album is removed, so this plugin
+  takes back the songs its own save added: a saved album stays one album.
+  Where Radio Javan refuses a like, the favorite is kept on this device so Nori can retain the
+  device marker; a refused album save is reported instead, so no album is quietly kept off Radio
+  Javan.
 - **My Music is a separate action**: the song/episode menu's **RJ My Music: +/-** command
   explicitly saves or removes the item through RJ's library API. It does not change the heart /
   Favorite state. Add to playlist is a user playlist, and Download is offline storage; neither is
